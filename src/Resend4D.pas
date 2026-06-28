@@ -5,8 +5,7 @@ interface
 uses
   System.Classes, System.SysUtils, System.Generics.Collections, System.JSON,
   System.Net.HttpClient, System.Net.URLClient, System.NetEncoding,
-  System.NetConsts,
-  Resend4D.Types;
+  System.NetConsts, Resend4D.Types;
 
 type
   IResendHttpClient = interface
@@ -17,6 +16,7 @@ type
   end;
 
   TResendClientSendMailEvent = procedure(Sender: TObject; AEmailMessage: TEmailMessage) of object;
+
   TResendClientSendMailAfterEvent = procedure(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse) of object;
 
   TResendHttpClient = class(TInterfacedObject, IResendHttpClient)
@@ -39,6 +39,7 @@ type
   public
     constructor Create(const ApiKey: string; const HttpClient: IResendHttpClient = nil);
 
+    //Sending
     function EmailSend(AEmailMessage: TEmailMessage): TEmailResponse;
     function BatchEmailSend(AEmailMessage: TArray<TEmailMessage>): TObjectList<TEmailResponse>;
     function EmailRetrieve(const AEmailId: string): TEmailResponse;
@@ -47,6 +48,12 @@ type
     function EmailCancel(const AEmailId: string): TEmailResponse;
     function AttachmentRetrieve(const AEmailId, AAttachmentId: string): TAttachmentResponse;
     function AttachmentList(const AEmailId: string): TAttachmentListResponse;
+
+    //Receiving
+    function ReceivedEmailRetrieve(const AEmailId: string; const AHtmlFormat: string = ''): TReceivedEmailResponse;
+    function ReceivedEmailList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TReceivedEmailListResponse;
+    function ReceivedAttachmentRetrieve(const AEmailId, AAttachmentId: string): TAttachmentResponse;
+    function ReceivedAttachmentList(const AEmailId: string): TAttachmentListResponse;
 
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
@@ -89,6 +96,7 @@ var
 
     Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
   end;
+
 begin
   if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
     raise Exception.Create('limit must be between 1 and 100');
@@ -223,14 +231,73 @@ end;
 
 function TResendClient.AttachmentRetrieve(const AEmailId, AAttachmentId: string): TAttachmentResponse;
 begin
-  Result := TAttachmentResponse.CreateFromJson(
-    FHttpClient.Get('/emails/' + AEmailId + '/attachments/' + AAttachmentId, FApiKey));
+  Result := TAttachmentResponse.CreateFromJson(FHttpClient.Get('/emails/' + AEmailId + '/attachments/' + AAttachmentId, FApiKey));
 end;
 
 function TResendClient.AttachmentList(const AEmailId: string): TAttachmentListResponse;
 begin
+  Result := TAttachmentListResponse.CreateFromJson(FHttpClient.Get('/emails/' + AEmailId + '/attachments', FApiKey));
+end;
+
+function TResendClient.ReceivedEmailRetrieve(const AEmailId: string; const AHtmlFormat: string): TReceivedEmailResponse;
+var
+  Resource: string;
+begin
+  Resource := '/emails/receiving/' + AEmailId;
+  if AHtmlFormat <> '' then
+    Resource := Resource + '?html_format=' + TNetEncoding.URL.Encode(AHtmlFormat);
+  Result := TReceivedEmailResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.ReceivedEmailList(const ALimit: Integer; const AAfter: string; const ABefore: string): TReceivedEmailListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/emails/receiving';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TReceivedEmailListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.ReceivedAttachmentRetrieve(const AEmailId, AAttachmentId: string): TAttachmentResponse;
+begin
+  Result := TAttachmentResponse.CreateFromJson(
+    FHttpClient.Get('/emails/receiving/' + AEmailId + '/attachments/' + AAttachmentId, FApiKey));
+end;
+
+function TResendClient.ReceivedAttachmentList(const AEmailId: string): TAttachmentListResponse;
+begin
   Result := TAttachmentListResponse.CreateFromJson(
-    FHttpClient.Get('/emails/' + AEmailId + '/attachments', FApiKey));
+    FHttpClient.Get('/emails/receiving/' + AEmailId + '/attachments', FApiKey));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;
@@ -310,3 +377,4 @@ begin
 end;
 
 end.
+

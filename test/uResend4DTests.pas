@@ -48,6 +48,16 @@ type
     procedure ParsesAttachmentListPayload;
   end;
 
+  TReceivedEmailResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TReceivedEmailListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -69,6 +79,10 @@ type
     procedure EmailCancelUsesPost;
     procedure AttachmentRetrieveUsesGet;
     procedure AttachmentListUsesGet;
+    procedure ReceivedEmailRetrieveUsesGet;
+    procedure ReceivedEmailListBuildsQueryString;
+    procedure ReceivedAttachmentRetrieveUsesGet;
+    procedure ReceivedAttachmentListUsesGet;
   end;
 
 implementation
@@ -80,6 +94,8 @@ begin
   RegisterTest(TEmailListResponseTests.Suite);
   RegisterTest(TAttachmentResponseTests.Suite);
   RegisterTest(TAttachmentListResponseTests.Suite);
+  RegisterTest(TReceivedEmailResponseTests.Suite);
+  RegisterTest(TReceivedEmailListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -640,6 +656,218 @@ begin
     try
       CheckEquals('GET', Http.LastMethod);
       CheckEquals('/emails/4ef9a417-02e9-4d39-ad75-9611e0fcc33c/attachments', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals(1, Response.Data.Count);
+      CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Data[0].Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TReceivedEmailResponseTests.ParsesRetrievePayload;
+var
+  Response: TReceivedEmailResponse;
+begin
+  Response := TReceivedEmailResponse.CreateFromJson(
+    '{' +
+    '"object":"email",' +
+    '"id":"4ef9a417-02e9-4d39-ad75-9611e0fcc33c",' +
+    '"to":["delivered@resend.dev"],' +
+    '"from":"onboarding@resend.dev",' +
+    '"created_at":"2026-04-03T22:13:42.674Z",' +
+    '"subject":"Hello World",' +
+    '"html":"Congrats!",' +
+    '"html_format":"data_uri",' +
+    '"text":null,' +
+    '"headers":{"from":"Acme <onboarding@resend.dev>","mime-version":"1.0"},' +
+    '"bcc":[],' +
+    '"cc":[],' +
+    '"reply_to":[],' +
+    '"received_for":["forwarded@example.com"],' +
+    '"message_id":"<111-222-333@email.example.com>",' +
+    '"raw":{' +
+      '"download_url":"https://example.resend.com/receiving/raw/054da427",' +
+      '"expires_at":"2026-04-03T23:13:42.674Z"' +
+    '},' +
+    '"attachments":[{' +
+      '"id":"2a0c9ce0-3112-4728-976e-47ddcd16a318",' +
+      '"filename":"avatar.png",' +
+      '"content_type":"image/png",' +
+      '"content_disposition":"inline",' +
+      '"content_id":"img001",' +
+      '"size":4096' +
+    '}]' +
+    '}');
+  try
+    CheckEquals('email', Response.ObjectType);
+    CheckEquals('4ef9a417-02e9-4d39-ad75-9611e0fcc33c', Response.Id);
+    CheckEquals('onboarding@resend.dev', Response.From);
+    CheckEquals('Hello World', Response.Subject);
+    CheckEquals('data_uri', Response.HtmlFormat);
+    CheckEquals('<111-222-333@email.example.com>', Response.MessageId);
+    CheckEquals(1, Length(Response.&To));
+    CheckEquals('delivered@resend.dev', Response.&To[0]);
+    CheckEquals(1, Length(Response.ReceivedFor));
+    CheckEquals('forwarded@example.com', Response.ReceivedFor[0]);
+    Check(Response.Headers.ContainsKey('mime-version'));
+    CheckNotNull(Response.Raw);
+    CheckEquals('https://example.resend.com/receiving/raw/054da427', Response.Raw.DownloadUrl);
+    CheckEquals('2026-04-03T23:13:42.674Z', Response.Raw.ExpiresAt);
+    CheckEquals(1, Response.Attachments.Count);
+    CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Attachments[0].Id);
+    CheckEquals('avatar.png', Response.Attachments[0].Filename);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TReceivedEmailListResponseTests.ParsesListPayload;
+var
+  Response: TReceivedEmailListResponse;
+begin
+  Response := TReceivedEmailListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":true,' +
+    '"data":[{' +
+      '"id":"a39999a6-88e3-48b1-888b-beaabcde1b33",' +
+      '"to":["recipient@example.com"],' +
+      '"from":"sender@example.com",' +
+      '"created_at":"2026-10-09T14:37:40.951Z",' +
+      '"subject":"Hello World",' +
+      '"bcc":[],' +
+      '"cc":[],' +
+      '"reply_to":[],' +
+      '"message_id":"<111-222-333@email.example.com>",' +
+      '"attachments":[{' +
+        '"id":"47e999c7-c89c-4999-bf32-aaaaa1c3ff21",' +
+        '"filename":"example.txt",' +
+        '"content_type":"text/plain",' +
+        '"content_id":null,' +
+        '"content_disposition":"attachment",' +
+        '"size":13' +
+      '}]' +
+    '}]' +
+    '}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(True, Response.HasMore);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('a39999a6-88e3-48b1-888b-beaabcde1b33', Response.Data[0].Id);
+    CheckEquals('<111-222-333@email.example.com>', Response.Data[0].MessageId);
+    CheckEquals(1, Response.Data[0].Attachments.Count);
+    CheckEquals('47e999c7-c89c-4999-bf32-aaaaa1c3ff21', Response.Data[0].Attachments[0].Id);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.ReceivedEmailRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TReceivedEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"email","id":"4ef9a417-02e9-4d39-ad75-9611e0fcc33c",' +
+      '"to":["delivered@resend.dev"],"from":"onboarding@resend.dev",' +
+      '"created_at":"2026-04-03T22:13:42.674Z","subject":"Hello World",' +
+      '"html":"Congrats!","html_format":"data_uri","text":null,' +
+      '"headers":{},"bcc":[],"cc":[],"reply_to":[],' +
+      '"received_for":[],"message_id":"<111@example.com>","raw":null,"attachments":[]}';
+
+    Response := Client.ReceivedEmailRetrieve('4ef9a417-02e9-4d39-ad75-9611e0fcc33c', 'cid');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/emails/receiving/4ef9a417-02e9-4d39-ad75-9611e0fcc33c?html_format=cid', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('4ef9a417-02e9-4d39-ad75-9611e0fcc33c', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.ReceivedEmailListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TReceivedEmailListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.ReceivedEmailList(10, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/emails/receiving?limit=10&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.ReceivedAttachmentRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAttachmentResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"attachment","id":"2a0c9ce0-3112-4728-976e-47ddcd16a318","filename":"avatar.png",' +
+      '"size":4096,"content_type":"image/png","content_disposition":"inline","content_id":"img001",' +
+      '"download_url":"https://inbound-cdn.resend.com/example","expires_at":"2026-10-17T14:29:41.521Z"}';
+
+    Response := Client.ReceivedAttachmentRetrieve(
+      '4ef9a417-02e9-4d39-ad75-9611e0fcc33c',
+      '2a0c9ce0-3112-4728-976e-47ddcd16a318');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/emails/receiving/4ef9a417-02e9-4d39-ad75-9611e0fcc33c/attachments/2a0c9ce0-3112-4728-976e-47ddcd16a318', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Id);
+      CheckEquals('avatar.png', Response.Filename);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.ReceivedAttachmentListUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAttachmentListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"list","has_more":false,"data":[' +
+      '{"object":"attachment","id":"2a0c9ce0-3112-4728-976e-47ddcd16a318","filename":"avatar.png",' +
+      '"size":4096,"content_type":"image/png","content_disposition":"inline","content_id":"img001",' +
+      '"download_url":"https://inbound-cdn.resend.com/example","expires_at":"2026-10-17T14:29:41.521Z"}' +
+      ']}';
+
+    Response := Client.ReceivedAttachmentList('4ef9a417-02e9-4d39-ad75-9611e0fcc33c');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/emails/receiving/4ef9a417-02e9-4d39-ad75-9611e0fcc33c/attachments', Http.LastResource);
       CheckEquals('re_test', Http.LastApiKey);
       CheckEquals(1, Response.Data.Count);
       CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Data[0].Id);
