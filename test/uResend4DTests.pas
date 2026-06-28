@@ -1,0 +1,453 @@
+unit uResend4DTests;
+
+interface
+
+uses
+  TestFramework, System.SysUtils, System.Generics.Collections, Resend4D,
+  Resend4D.Types;
+
+type
+  TMockResendHttpClient = class(TInterfacedObject, IResendHttpClient)
+  public
+    LastMethod: string;
+    LastResource: string;
+    LastApiKey: string;
+    GetResponse: string;
+    PostResponse: string;
+
+    function Get(const AResource, AApiKey: string): string;
+    function Post(const AResource, AApiKey, AJsonBody: string): string;
+  end;
+
+  TEmailMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesExpectedFields;
+    procedure ToJsonOmitsTextWhenEmpty;
+  end;
+
+  TEmailResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TEmailListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
+  TResendClientTests = class(TTestCase)
+  private
+    FEventLog: string;
+    procedure ResetEventLog;
+    procedure BeforeSendMail(Sender: TObject; AEmailMessage: TEmailMessage);
+    procedure AfterSendMail(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse);
+    procedure BeforeSendMailBatch(Sender: TObject; AEmailMessage: TEmailMessage);
+    procedure AfterSendMailBatch(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse);
+  published
+    procedure EmailSendUsesPostAndParsesId;
+    procedure BatchEmailSendParsesReturnedIds;
+    procedure EmailSendFiresBeforeAndAfterEvents;
+    procedure BatchEmailSendFiresBeforeAndAfterEventsPerEmail;
+    procedure EmailRetrieveUsesGet;
+    procedure EmailListBuildsQueryString;
+    procedure EmailListRejectsInvalidPagination;
+    procedure EmailListRejectsConflictingPagination;
+  end;
+
+implementation
+
+procedure RegisterTests;
+begin
+  RegisterTest(TEmailMessageTests.Suite);
+  RegisterTest(TEmailResponseTests.Suite);
+  RegisterTest(TEmailListResponseTests.Suite);
+  RegisterTest(TResendClientTests.Suite);
+end;
+
+function TMockResendHttpClient.Get(const AResource, AApiKey: string): string;
+begin
+  LastMethod := 'GET';
+  LastResource := AResource;
+  LastApiKey := AApiKey;
+  Result := GetResponse;
+end;
+
+function TMockResendHttpClient.Post(const AResource, AApiKey, AJsonBody: string): string;
+begin
+  LastMethod := 'POST';
+  LastResource := AResource;
+  LastApiKey := AApiKey;
+  Result := PostResponse;
+end;
+
+procedure TResendClientTests.ResetEventLog;
+begin
+  FEventLog := '';
+end;
+
+procedure TResendClientTests.BeforeSendMail(Sender: TObject; AEmailMessage: TEmailMessage);
+begin
+  if FEventLog <> '' then
+    FEventLog := FEventLog + '|';
+  FEventLog := FEventLog + 'before:' + AEmailMessage.Subject;
+end;
+
+procedure TResendClientTests.AfterSendMail(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse);
+begin
+  if FEventLog <> '' then
+    FEventLog := FEventLog + '|';
+  FEventLog := FEventLog + 'after:' + AEmailMessage.Subject + ':' + AEmailResponse.Id;
+end;
+
+procedure TResendClientTests.BeforeSendMailBatch(Sender: TObject; AEmailMessage: TEmailMessage);
+begin
+  if FEventLog <> '' then
+    FEventLog := FEventLog + '|';
+  FEventLog := FEventLog + 'before:' + AEmailMessage.Subject;
+end;
+
+procedure TResendClientTests.AfterSendMailBatch(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse);
+begin
+  if FEventLog <> '' then
+    FEventLog := FEventLog + '|';
+  FEventLog := FEventLog + 'after:' + AEmailMessage.Subject + ':' + AEmailResponse.Id;
+end;
+
+procedure TEmailMessageTests.ToJsonIncludesExpectedFields;
+var
+  Message: TEmailMessage;
+  Json: string;
+begin
+  Message := TEmailMessage.Create;
+  try
+    Message.From := 'Acme <onboarding@resend.dev>';
+    Message.&To := ['user@example.com'];
+    Message.Subject := 'Hello';
+    Message.TextBody := 'Text body';
+    Message.HtmlBody := '<strong>Hello</strong>';
+
+    Json := Message.ToJson;
+
+    Check(Pos('"from":"Acme <onboarding@resend.dev>"', Json) > 0);
+    Check(Pos('"subject":"Hello"', Json) > 0);
+    Check(Pos('"text":"Text body"', Json) > 0);
+    Check(Pos('"html":"<strong>Hello</strong>"', Json) > 0);
+    Check(Pos('"to":["user@example.com"]', Json) > 0);
+  finally
+    Message.Free;
+  end;
+end;
+
+procedure TEmailMessageTests.ToJsonOmitsTextWhenEmpty;
+var
+  Message: TEmailMessage;
+  Json: string;
+begin
+  Message := TEmailMessage.Create;
+  try
+    Message.From := 'Acme <onboarding@resend.dev>';
+    Message.&To := ['user@example.com'];
+    Message.Subject := 'Hello';
+    Message.HtmlBody := '<strong>Hello</strong>';
+
+    Json := Message.ToJson;
+
+    Check(Pos('"text":', Json) = 0);
+  finally
+    Message.Free;
+  end;
+end;
+
+procedure TEmailResponseTests.ParsesRetrievePayload;
+var
+  Response: TEmailResponse;
+begin
+  Response := TEmailResponse.CreateFromJson(
+    '{' +
+    '"object":"email",' +
+    '"id":"4ef9a417-02e9-4d39-ad75-9611e0fcc33c",' +
+    '"to":["delivered@resend.dev"],' +
+    '"from":"Acme <onboarding@resend.dev>",' +
+    '"created_at":"2026-04-03T22:13:42.674981+00:00",' +
+    '"subject":"Hello World",' +
+    '"html":"Congrats",' +
+    '"text":null,' +
+    '"bcc":[],' +
+    '"cc":[],' +
+    '"reply_to":[],' +
+    '"last_event":"delivered",' +
+    '"scheduled_at":null,' +
+    '"tags":[{"name":"category","value":"confirm_email"}]' +
+    '}');
+  try
+    CheckEquals('email', Response.ObjectType);
+    CheckEquals('4ef9a417-02e9-4d39-ad75-9611e0fcc33c', Response.Id);
+    CheckEquals('Acme <onboarding@resend.dev>', Response.From);
+    CheckEquals('Hello World', Response.Subject);
+    CheckEquals(1, Length(Response.&To));
+    CheckEquals('delivered@resend.dev', Response.&To[0]);
+    CheckEquals(1, Response.Tags.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TEmailListResponseTests.ParsesListPayload;
+var
+  Response: TEmailListResponse;
+begin
+  Response := TEmailListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[{' +
+      '"id":"4ef9a417-02e9-4d39-ad75-9611e0fcc33c",' +
+      '"to":["delivered@resend.dev"],' +
+      '"from":"Acme <onboarding@resend.dev>",' +
+      '"created_at":"2026-04-03T22:13:42.674981+00:00",' +
+      '"subject":"Hello World",' +
+      '"bcc":null,' +
+      '"cc":null,' +
+      '"reply_to":null,' +
+      '"last_event":"delivered",' +
+      '"scheduled_at":null' +
+    '}]' +
+    '}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('4ef9a417-02e9-4d39-ad75-9611e0fcc33c', Response.Data[0].Id);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailSendUsesPostAndParsesId;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Message: TEmailMessage;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Message := TEmailMessage.Create;
+  try
+    Http.PostResponse := '{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}';
+    Message.From := 'Acme <onboarding@resend.dev>';
+    Message.&To := ['user@example.com'];
+    Message.Subject := 'Hello';
+    Message.HtmlBody := '<strong>Hello</strong>';
+
+    Response := Client.EmailSend(Message);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/emails', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Message.Free;
+  end;
+end;
+
+procedure TResendClientTests.BatchEmailSendParsesReturnedIds;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Messages: TArray<TEmailMessage>;
+  Response: TObjectList<TEmailResponse>;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  SetLength(Messages, 2);
+  Messages[0] := TEmailMessage.Create;
+  Messages[1] := TEmailMessage.Create;
+  try
+    Http.PostResponse :=
+      '{"data":[{"id":"ae2014de-c168-4c61-8267-70d2662a1ce1"},{"id":"faccb7a5-8a28-4e9a-ac64-8da1cc3bc1cb"}]}';
+    Messages[0].From := 'Acme <onboarding@resend.dev>';
+    Messages[0].&To := ['user1@example.com'];
+    Messages[0].Subject := 'One';
+    Messages[0].HtmlBody := '<strong>One</strong>';
+    Messages[1].From := 'Acme <onboarding@resend.dev>';
+    Messages[1].&To := ['user2@example.com'];
+    Messages[1].Subject := 'Two';
+    Messages[1].HtmlBody := '<strong>Two</strong>';
+
+    Response := Client.BatchEmailSend(Messages);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/emails/batch', Http.LastResource);
+      CheckEquals(2, Response.Count);
+      CheckEquals('ae2014de-c168-4c61-8267-70d2662a1ce1', Response[0].Id);
+      CheckEquals('faccb7a5-8a28-4e9a-ac64-8da1cc3bc1cb', Response[1].Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Messages[0].Free;
+    Messages[1].Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailSendFiresBeforeAndAfterEvents;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Message: TEmailMessage;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Message := TEmailMessage.Create;
+  try
+    ResetEventLog;
+    Http.PostResponse := '{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}';
+    Message.From := 'Acme <onboarding@resend.dev>';
+    Message.&To := ['user@example.com'];
+    Message.Subject := 'Hello';
+    Message.HtmlBody := '<strong>Hello</strong>';
+
+    Client.OnBeforeSendMail := BeforeSendMail;
+    Client.OnAfterSendMail := AfterSendMail;
+
+    Response := Client.EmailSend(Message);
+    try
+      CheckEquals('before:Hello|after:Hello:49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', FEventLog);
+      CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Message.Free;
+  end;
+end;
+
+procedure TResendClientTests.BatchEmailSendFiresBeforeAndAfterEventsPerEmail;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Messages: TArray<TEmailMessage>;
+  Response: TObjectList<TEmailResponse>;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  SetLength(Messages, 2);
+  Messages[0] := TEmailMessage.Create;
+  Messages[1] := TEmailMessage.Create;
+  try
+    ResetEventLog;
+    Http.PostResponse :=
+      '{"data":[{"id":"ae2014de-c168-4c61-8267-70d2662a1ce1"},{"id":"faccb7a5-8a28-4e9a-ac64-8da1cc3bc1cb"}]}';
+    Messages[0].From := 'Acme <onboarding@resend.dev>';
+    Messages[0].&To := ['user1@example.com'];
+    Messages[0].Subject := 'One';
+    Messages[0].HtmlBody := '<strong>One</strong>';
+    Messages[1].From := 'Acme <onboarding@resend.dev>';
+    Messages[1].&To := ['user2@example.com'];
+    Messages[1].Subject := 'Two';
+    Messages[1].HtmlBody := '<strong>Two</strong>';
+
+    Client.OnBeforeSendMailBatch := BeforeSendMailBatch;
+    Client.OnAfterSendMailBatch := AfterSendMailBatch;
+
+    Response := Client.BatchEmailSend(Messages);
+    try
+      CheckEquals('before:One|before:Two|after:One:ae2014de-c168-4c61-8267-70d2662a1ce1|after:Two:faccb7a5-8a28-4e9a-ac64-8da1cc3bc1cb', FEventLog);
+      CheckEquals(2, Response.Count);
+    finally
+      Response.Free;
+    end;
+  finally
+    Messages[0].Free;
+    Messages[1].Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse :=
+    '{"object":"email","id":"4ef9a417-02e9-4d39-ad75-9611e0fcc33c","to":["delivered@resend.dev"],"from":"Acme <onboarding@resend.dev>","created_at":"2026-04-03T22:13:42.674981+00:00","subject":"Hello World","html":"Congrats","text":null,"bcc":[],"cc":[],"reply_to":[],"last_event":"delivered","scheduled_at":null,"tags":[]}';
+
+  Response := Client.EmailRetrieve('4ef9a417-02e9-4d39-ad75-9611e0fcc33c');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/emails/4ef9a417-02e9-4d39-ad75-9611e0fcc33c', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals('4ef9a417-02e9-4d39-ad75-9611e0fcc33c', Response.Id);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEmailListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.EmailList(10, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/emails?limit=10&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailListRejectsInvalidPagination;
+var
+  Client: TResendClient;
+begin
+  Client := TResendClient.Create('re_test');
+  try
+    try
+      Client.EmailList(101);
+      Fail('Expected exception for invalid limit');
+    except
+      on E: Exception do
+        Check(Pos('limit', LowerCase(E.Message)) > 0);
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailListRejectsConflictingPagination;
+var
+  Client: TResendClient;
+begin
+  Client := TResendClient.Create('re_test');
+  try
+    try
+      Client.EmailList(10, 'after-id', 'before-id');
+      Fail('Expected exception for conflicting pagination');
+    except
+      on E: Exception do
+        Check(Pos('after', LowerCase(E.Message)) > 0);
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+initialization
+  RegisterTests;
+
+end.

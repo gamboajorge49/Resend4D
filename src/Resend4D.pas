@@ -1,0 +1,248 @@
+unit Resend4D;
+
+interface
+
+uses
+  System.Classes, System.SysUtils, System.Generics.Collections, System.JSON,
+  System.Net.HttpClient, System.Net.URLClient, System.NetEncoding,
+  System.NetConsts,
+  Resend4D.Types;
+
+type
+  IResendHttpClient = interface
+    ['{CCF6A8A2-6E5E-4D8A-8F7A-1C5F1A7E7D1A}']
+    function Get(const AResource, AApiKey: string): string;
+    function Post(const AResource, AApiKey, AJsonBody: string): string;
+  end;
+
+  TResendClientSendMailEvent = procedure(Sender: TObject; AEmailMessage: TEmailMessage) of object;
+  TResendClientSendMailAfterEvent = procedure(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse) of object;
+
+  TResendHttpClient = class(TInterfacedObject, IResendHttpClient)
+  public
+    function Get(const AResource, AApiKey: string): string;
+    function Post(const AResource, AApiKey, AJsonBody: string): string;
+  end;
+
+  TResendClient = class
+  private
+    FApiKey: string;
+    FHttpClient: IResendHttpClient;
+    FOnBeforeSendMail: TResendClientSendMailEvent;
+    FOnAfterSendMail: TResendClientSendMailAfterEvent;
+    FOnBeforeSendMailBatch: TResendClientSendMailEvent;
+    FOnAfterSendMailBatch: TResendClientSendMailAfterEvent;
+    procedure DoBeforeSendMail(const AEmailMessage: TEmailMessage);
+    procedure DoAfterSendMail(const AEmailMessage: TEmailMessage; const AEmailResponse: TEmailResponse);
+  public
+    constructor Create(const ApiKey: string; const HttpClient: IResendHttpClient = nil);
+
+    function EmailSend(AEmailMessage: TEmailMessage): TEmailResponse;
+    function BatchEmailSend(AEmailMessage: TArray<TEmailMessage>): TObjectList<TEmailResponse>;
+    function EmailRetrieve(const AEmailId: string): TEmailResponse;
+    function EmailList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TEmailListResponse;
+
+    property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
+    property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
+    property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
+    property OnAfterSendMailBatch: TResendClientSendMailAfterEvent read FOnAfterSendMailBatch write FOnAfterSendMailBatch;
+  end;
+
+implementation
+
+{ TResendClient }
+
+constructor TResendClient.Create(const ApiKey: string; const HttpClient: IResendHttpClient);
+begin
+  FApiKey := ApiKey;
+  if Assigned(HttpClient) then
+    FHttpClient := HttpClient
+  else
+    FHttpClient := TResendHttpClient.Create;
+end;
+
+function TResendClient.EmailRetrieve(const AEmailId: string): TEmailResponse;
+begin
+  Result := TEmailResponse.CreateFromJson(FHttpClient.Get('/emails/' + AEmailId, FApiKey));
+end;
+
+function TResendClient.EmailList(const ALimit: Integer; const AAfter: string; const ABefore: string): TEmailListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/emails';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TEmailListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.BatchEmailSend(AEmailMessage: TArray<TEmailMessage>): TObjectList<TEmailResponse>;
+var
+  ResponseJson: string;
+  AJsonBody: TJSONArray;
+  I: integer;
+  ResponseIndex: Integer;
+  Obj: TJSONObject;
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  DataArray: TJSONArray;
+  Item: TJSONValue;
+  Response: TEmailResponse;
+begin
+  Result := TObjectList<TEmailResponse>.Create(True);
+  try
+    if Length(AEmailMessage) = 0 then
+      Exit;
+
+    AJsonBody := TJSONArray.Create;
+    try
+      for I := 0 to Pred(Length(AEmailMessage)) do
+      begin
+        if Assigned(FOnBeforeSendMailBatch) then
+          FOnBeforeSendMailBatch(Self, AEmailMessage[I]);
+
+        Obj := TJSONObject.ParseJSONValue(AEmailMessage[I].ToJson) as TJSONObject;
+        AJsonBody.AddElement(Obj);
+      end;
+
+      ResponseJson := FHttpClient.Post('/emails/batch', FApiKey, AJsonBody.ToJSON);
+
+      JsonValue := TJSONObject.ParseJSONValue(ResponseJson);
+      try
+        if not (JsonValue is TJSONObject) then
+          raise Exception.CreateFmt('Invalid batch email response: %s', [ResponseJson]);
+
+        JsonObject := TJSONObject(JsonValue);
+        DataValue := JsonObject.GetValue('data');
+        if not (DataValue is TJSONArray) then
+          raise Exception.CreateFmt('Invalid batch email response: %s', [ResponseJson]);
+
+        DataArray := TJSONArray(DataValue);
+        if DataArray.Count <> Length(AEmailMessage) then
+          raise Exception.CreateFmt('Invalid batch email response count: expected %d, got %d', [Length(AEmailMessage), DataArray.Count]);
+
+        for ResponseIndex := 0 to DataArray.Count - 1 do
+        begin
+          Item := DataArray.Items[ResponseIndex];
+          Response := TEmailResponse.CreateFromJson(Item.ToJSON);
+          Result.Add(Response);
+
+          if Assigned(FOnAfterSendMailBatch) then
+            FOnAfterSendMailBatch(Self, AEmailMessage[ResponseIndex], Response);
+        end;
+      finally
+        JsonValue.Free;
+      end;
+    finally
+      FreeAndNil(AJsonBody);
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TResendClient.DoAfterSendMail(const AEmailMessage: TEmailMessage; const AEmailResponse: TEmailResponse);
+begin
+  if Assigned(FOnAfterSendMail) then
+    FOnAfterSendMail(Self, AEmailMessage, AEmailResponse);
+end;
+
+procedure TResendClient.DoBeforeSendMail(const AEmailMessage: TEmailMessage);
+begin
+  if Assigned(FOnBeforeSendMail) then
+    FOnBeforeSendMail(Self, AEmailMessage);
+end;
+
+function TResendClient.EmailSend(AEmailMessage: TEmailMessage): TEmailResponse;
+var
+  ResponseJson: string;
+  AJsonBody: string;
+begin
+  DoBeforeSendMail(AEmailMessage);
+  AJsonBody := AEmailMessage.ToJson;
+  ResponseJson := FHttpClient.Post('/emails', FApiKey, AJsonBody);
+
+  Result := TEmailResponse.CreateFromJson(ResponseJson);
+  DoAfterSendMail(AEmailMessage, Result);
+end;
+
+function TResendHttpClient.Get(const AResource, AApiKey: string): string;
+var
+  HTTPClient: THTTPClient;
+  Response: IHTTPResponse;
+begin
+  Result := '';
+
+  HTTPClient := THTTPClient.Create;
+  try
+    HTTPClient.CustomHeaders['Authorization'] := 'Bearer ' + AApiKey;
+    Response := HTTPClient.Get('https://api.resend.com' + AResource);
+    Result := Response.ContentAsString(TEncoding.UTF8);
+
+    if not (Response.StatusCode in [200, 201]) then
+      raise Exception.CreateFmt('Error retrieving email. Status: %d - Response: %s', [Response.StatusCode, Result]);
+  finally
+    HTTPClient.Free;
+  end;
+end;
+
+function TResendHttpClient.Post(const AResource, AApiKey, AJsonBody: string): string;
+var
+  HTTPClient: THTTPClient;
+  RequestStream: TStringStream;
+  Response: IHTTPResponse;
+begin
+  Result := '';
+
+  HTTPClient := THTTPClient.Create;
+  try
+    HTTPClient.CustomHeaders['Authorization'] := 'Bearer ' + AApiKey;
+    HTTPClient.ContentType := 'application/json';
+
+    RequestStream := TStringStream.Create(AJsonBody, TEncoding.UTF8);
+    try
+      Response := HTTPClient.Post('https://api.resend.com' + AResource, RequestStream);
+      Result := Response.ContentAsString(TEncoding.UTF8);
+
+      if not (Response.StatusCode in [200, 201]) then
+        raise Exception.CreateFmt('Error sending email. Status: %d - Response: %s', [Response.StatusCode, Result]);
+    finally
+      RequestStream.Free;
+    end;
+  finally
+    HTTPClient.Free;
+  end;
+end;
+
+end.

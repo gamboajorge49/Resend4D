@@ -1,0 +1,60 @@
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <ProjectGuid>{649255A1-D46C-4E00-852F-8C4875EDC233}</ProjectGuid>
+    </PropertyGroup>
+    <ItemGroup>
+        <Projects Include="Demo\Demo.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="test\Resend4DTests.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="src\Resend4Delphi.dproj">
+            <Dependencies/>
+        </Projects>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Default.Personality.12</Borland.Personality>
+        <Borland.ProjectType/>
+        <BorlandProject>
+            <Default.Personality/>
+        </BorlandProject>
+    </ProjectExtensions>
+    <Target Name="Demo">
+        <MSBuild Projects="Demo\Demo.dproj"/>
+    </Target>
+    <Target Name="Demo:Clean">
+        <MSBuild Projects="Demo\Demo.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Demo:Make">
+        <MSBuild Projects="Demo\Demo.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Resend4DTests">
+        <MSBuild Projects="test\Resend4DTests.dproj"/>
+    </Target>
+    <Target Name="Resend4DTests:Clean">
+        <MSBuild Projects="test\Resend4DTests.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Resend4DTests:Make">
+        <MSBuild Projects="test\Resend4DTests.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Resend4Delphi">
+        <MSBuild Projects="src\Resend4Delphi.dproj"/>
+    </Target>
+    <Target Name="Resend4Delphi:Clean">
+        <MSBuild Projects="src\Resend4Delphi.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Resend4Delphi:Make">
+        <MSBuild Projects="src\Resend4Delphi.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Build">
+        <CallTarget Targets="Demo;Resend4DTests;Resend4Delphi"/>
+    </Target>
+    <Target Name="Clean">
+        <CallTarget Targets="Demo:Clean;Resend4DTests:Clean;Resend4Delphi:Clean"/>
+    </Target>
+    <Target Name="Make">
+        <CallTarget Targets="Demo:Make;Resend4DTests:Make;Resend4Delphi:Make"/>
+    </Target>
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
+</Project>
