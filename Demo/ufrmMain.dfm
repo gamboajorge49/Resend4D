@@ -2,7 +2,7 @@ object frmMain: TfrmMain
   Left = 0
   Top = 0
   Caption = 'Resend4D Demo'
-  ClientHeight = 820
+  ClientHeight = 657
   ClientWidth = 900
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
@@ -14,7 +14,7 @@ object frmMain: TfrmMain
   OnDestroy = FormDestroy
   DesignSize = (
     900
-    820)
+    657)
   TextHeight = 15
   object lblApiKey: TLabel
     Left = 16
@@ -68,21 +68,21 @@ object frmMain: TfrmMain
   object lblEmailId: TLabel
     Left = 16
     Top = 284
-    Width = 42
+    Width = 43
     Height = 15
     Caption = 'Email ID'
   end
   object lblScheduledAt: TLabel
     Left = 16
     Top = 336
-    Width = 120
+    Width = 126
     Height = 15
     Caption = 'Scheduled At (ISO 8601)'
   end
   object lblAttachmentId: TLabel
     Left = 16
     Top = 388
-    Width = 66
+    Width = 77
     Height = 15
     Caption = 'Attachment ID'
   end
@@ -168,7 +168,7 @@ object frmMain: TfrmMain
     Top = 302
     Width = 588
     Height = 23
-    TabOrder = 10
+    TabOrder = 9
   end
   object btnRetrieve: TButton
     Left = 612
@@ -176,7 +176,7 @@ object frmMain: TfrmMain
     Width = 128
     Height = 30
     Caption = 'Retrieve Email'
-    TabOrder = 11
+    TabOrder = 10
     OnClick = btnRetrieveClick
   end
   object btnCancelEmail: TButton
@@ -185,7 +185,7 @@ object frmMain: TfrmMain
     Width = 136
     Height = 30
     Caption = 'Cancel Email'
-    TabOrder = 12
+    TabOrder = 11
     OnClick = btnCancelEmailClick
   end
   object edtScheduledAt: TEdit
@@ -193,7 +193,7 @@ object frmMain: TfrmMain
     Top = 354
     Width = 716
     Height = 23
-    TabOrder = 13
+    TabOrder = 12
   end
   object btnUpdateEmail: TButton
     Left = 748
@@ -201,7 +201,7 @@ object frmMain: TfrmMain
     Width = 136
     Height = 30
     Caption = 'Update Email'
-    TabOrder = 14
+    TabOrder = 13
     OnClick = btnUpdateEmailClick
   end
   object edtAttachmentId: TEdit
@@ -209,7 +209,7 @@ object frmMain: TfrmMain
     Top = 406
     Width = 588
     Height = 23
-    TabOrder = 15
+    TabOrder = 14
   end
   object btnListAttachments: TButton
     Left = 612
@@ -217,7 +217,7 @@ object frmMain: TfrmMain
     Width = 128
     Height = 30
     Caption = 'List Attachments'
-    TabOrder = 16
+    TabOrder = 15
     OnClick = btnListAttachmentsClick
   end
   object btnGetAttachment: TButton
@@ -233,10 +233,11 @@ object frmMain: TfrmMain
     Left = 16
     Top = 462
     Width = 868
-    Height = 342
+    Height = 179
     Anchors = [akLeft, akTop, akRight, akBottom]
     ReadOnly = True
     ScrollBars = ssVertical
-    TabOrder = 18
+    TabOrder = 16
+    ExplicitHeight = 342
   end
 end

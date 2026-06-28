@@ -9,6 +9,5 @@ uses
 
 begin
   Application.Initialize;
-  TGUITestRunner.Create(Application);
-  Application.Run;
+  TGUITestRunner.RunRegisteredTests;
 end.
