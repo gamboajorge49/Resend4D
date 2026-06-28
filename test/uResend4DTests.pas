@@ -12,11 +12,14 @@ type
     LastMethod: string;
     LastResource: string;
     LastApiKey: string;
+    LastBody: string;
     GetResponse: string;
     PostResponse: string;
+    PatchResponse: string;
 
     function Get(const AResource, AApiKey: string): string;
     function Post(const AResource, AApiKey, AJsonBody: string): string;
+    function Patch(const AResource, AApiKey, AJsonBody: string): string;
   end;
 
   TEmailMessageTests = class(TTestCase)
@@ -33,6 +36,16 @@ type
   TEmailListResponseTests = class(TTestCase)
   published
     procedure ParsesListPayload;
+  end;
+
+  TAttachmentResponseTests = class(TTestCase)
+  published
+    procedure ParsesAttachmentPayload;
+  end;
+
+  TAttachmentListResponseTests = class(TTestCase)
+  published
+    procedure ParsesAttachmentListPayload;
   end;
 
   TResendClientTests = class(TTestCase)
@@ -52,6 +65,10 @@ type
     procedure EmailListBuildsQueryString;
     procedure EmailListRejectsInvalidPagination;
     procedure EmailListRejectsConflictingPagination;
+    procedure EmailUpdateUsesPatch;
+    procedure EmailCancelUsesPost;
+    procedure AttachmentRetrieveUsesGet;
+    procedure AttachmentListUsesGet;
   end;
 
 implementation
@@ -61,6 +78,8 @@ begin
   RegisterTest(TEmailMessageTests.Suite);
   RegisterTest(TEmailResponseTests.Suite);
   RegisterTest(TEmailListResponseTests.Suite);
+  RegisterTest(TAttachmentResponseTests.Suite);
+  RegisterTest(TAttachmentListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -77,7 +96,17 @@ begin
   LastMethod := 'POST';
   LastResource := AResource;
   LastApiKey := AApiKey;
+  LastBody := AJsonBody;
   Result := PostResponse;
+end;
+
+function TMockResendHttpClient.Patch(const AResource, AApiKey, AJsonBody: string): string;
+begin
+  LastMethod := 'PATCH';
+  LastResource := AResource;
+  LastApiKey := AApiKey;
+  LastBody := AJsonBody;
+  Result := PatchResponse;
 end;
 
 procedure TResendClientTests.ResetEventLog;
@@ -441,6 +470,181 @@ begin
     except
       on E: Exception do
         Check(Pos('after', LowerCase(E.Message)) > 0);
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TAttachmentResponseTests.ParsesAttachmentPayload;
+var
+  Response: TAttachmentResponse;
+begin
+  Response := TAttachmentResponse.CreateFromJson(
+    '{' +
+    '"object":"attachment",' +
+    '"id":"2a0c9ce0-3112-4728-976e-47ddcd16a318",' +
+    '"filename":"avatar.png",' +
+    '"size":4096,' +
+    '"content_type":"image/png",' +
+    '"content_disposition":"inline",' +
+    '"content_id":"img001",' +
+    '"download_url":"https://outbound-cdn.resend.com/example",' +
+    '"expires_at":"2026-10-17T14:29:41.521Z"' +
+    '}');
+  try
+    CheckEquals('attachment', Response.ObjectType);
+    CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Id);
+    CheckEquals('avatar.png', Response.Filename);
+    CheckEquals(4096, Response.Size);
+    CheckEquals('image/png', Response.ContentType);
+    CheckEquals('inline', Response.ContentDisposition);
+    CheckEquals('img001', Response.ContentId);
+    CheckEquals('https://outbound-cdn.resend.com/example', Response.DownloadUrl);
+    CheckEquals('2026-10-17T14:29:41.521Z', Response.ExpiresAt);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TAttachmentListResponseTests.ParsesAttachmentListPayload;
+var
+  Response: TAttachmentListResponse;
+begin
+  Response := TAttachmentListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[{' +
+      '"object":"attachment",' +
+      '"id":"2a0c9ce0-3112-4728-976e-47ddcd16a318",' +
+      '"filename":"avatar.png",' +
+      '"size":4096,' +
+      '"content_type":"image/png",' +
+      '"content_disposition":"inline",' +
+      '"content_id":"img001",' +
+      '"download_url":"https://outbound-cdn.resend.com/example",' +
+      '"expires_at":"2026-10-17T14:29:41.521Z"' +
+    '}]' +
+    '}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Data[0].Id);
+    CheckEquals('avatar.png', Response.Data[0].Filename);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PatchResponse := '{"object":"email","id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}';
+
+    Response := Client.EmailUpdate('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', '2026-08-05T11:52:01.858Z');
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/emails/49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Id);
+      Check(Pos('"scheduled_at"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.EmailCancelUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PostResponse := '{"object":"email","id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}';
+
+    Response := Client.EmailCancel('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794');
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/emails/49a3999c-0ce1-4ea6-ab68-afcd6dc2e794/cancel', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AttachmentRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAttachmentResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"attachment","id":"2a0c9ce0-3112-4728-976e-47ddcd16a318","filename":"avatar.png",' +
+      '"size":4096,"content_type":"image/png","content_disposition":"inline","content_id":"img001",' +
+      '"download_url":"https://outbound-cdn.resend.com/example","expires_at":"2026-10-17T14:29:41.521Z"}';
+
+    Response := Client.AttachmentRetrieve(
+      '4ef9a417-02e9-4d39-ad75-9611e0fcc33c',
+      '2a0c9ce0-3112-4728-976e-47ddcd16a318');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/emails/4ef9a417-02e9-4d39-ad75-9611e0fcc33c/attachments/2a0c9ce0-3112-4728-976e-47ddcd16a318', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Id);
+      CheckEquals('avatar.png', Response.Filename);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AttachmentListUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAttachmentListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"list","has_more":false,"data":[' +
+      '{"object":"attachment","id":"2a0c9ce0-3112-4728-976e-47ddcd16a318","filename":"avatar.png",' +
+      '"size":4096,"content_type":"image/png","content_disposition":"inline","content_id":"img001",' +
+      '"download_url":"https://outbound-cdn.resend.com/example","expires_at":"2026-10-17T14:29:41.521Z"}' +
+      ']}';
+
+    Response := Client.AttachmentList('4ef9a417-02e9-4d39-ad75-9611e0fcc33c');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/emails/4ef9a417-02e9-4d39-ad75-9611e0fcc33c/attachments', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals(1, Response.Data.Count);
+      CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Data[0].Id);
+    finally
+      Response.Free;
     end;
   finally
     Client.Free;

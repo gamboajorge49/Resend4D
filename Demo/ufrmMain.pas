@@ -27,11 +27,27 @@ type
     edtBatchTo1: TEdit;
     edtBatchTo2: TEdit;
     Button2: TButton;
+    lblEmailId: TLabel;
+    edtEmailId: TEdit;
+    btnRetrieve: TButton;
+    btnCancelEmail: TButton;
+    lblScheduledAt: TLabel;
+    edtScheduledAt: TEdit;
+    btnUpdateEmail: TButton;
+    lblAttachmentId: TLabel;
+    edtAttachmentId: TEdit;
+    btnListAttachments: TButton;
+    btnGetAttachment: TButton;
     MemoLog: TMemo;
     procedure Button1Click(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure Button2Click(Sender: TObject);
+    procedure btnRetrieveClick(Sender: TObject);
+    procedure btnUpdateEmailClick(Sender: TObject);
+    procedure btnCancelEmailClick(Sender: TObject);
+    procedure btnListAttachmentsClick(Sender: TObject);
+    procedure btnGetAttachmentClick(Sender: TObject);
   private
     FResend4d: TResendClient;
     procedure AddLog(const AText: string);
@@ -194,6 +210,77 @@ end;
 procedure TfrmMain.BeforeSendMailBatch(Sender: TObject; AEmailMessage: TEmailMessage);
 begin
   AddLog('Before sending batch email "' + AEmailMessage.Subject + '"');
+end;
+
+procedure TfrmMain.btnRetrieveClick(Sender: TObject);
+var
+  Response: TEmailResponse;
+begin
+  EnsureClient;
+  Response := FResend4d.EmailRetrieve(edtEmailId.Text);
+  try
+    AddLog(Format('Retrieved: %s | From: %s | Subject: %s | Last event: %s',
+      [Response.Id, Response.From, Response.Subject, Response.LastEvent]));
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TfrmMain.btnUpdateEmailClick(Sender: TObject);
+var
+  Response: TEmailResponse;
+begin
+  EnsureClient;
+  Response := FResend4d.EmailUpdate(edtEmailId.Text, edtScheduledAt.Text);
+  try
+    AddLog('Email rescheduled: ' + Response.Id);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TfrmMain.btnCancelEmailClick(Sender: TObject);
+var
+  Response: TEmailResponse;
+begin
+  EnsureClient;
+  Response := FResend4d.EmailCancel(edtEmailId.Text);
+  try
+    AddLog('Email cancelled: ' + Response.Id);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TfrmMain.btnListAttachmentsClick(Sender: TObject);
+var
+  Response: TAttachmentListResponse;
+  I: Integer;
+begin
+  EnsureClient;
+  Response := FResend4d.AttachmentList(edtEmailId.Text);
+  try
+    AddLog(Format('Attachments (%d) for email %s:', [Response.Data.Count, edtEmailId.Text]));
+    for I := 0 to Response.Data.Count - 1 do
+      AddLog(Format('  [%d] %s | %s | %d bytes',
+        [I, Response.Data[I].Filename, Response.Data[I].ContentType, Response.Data[I].Size]));
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TfrmMain.btnGetAttachmentClick(Sender: TObject);
+var
+  Response: TAttachmentResponse;
+begin
+  EnsureClient;
+  Response := FResend4d.AttachmentRetrieve(edtEmailId.Text, edtAttachmentId.Text);
+  try
+    AddLog(Format('Attachment: %s | %s | %d bytes | %s',
+      [Response.Id, Response.Filename, Response.Size, Response.DownloadUrl]));
+  finally
+    Response.Free;
+  end;
 end;
 
 end.

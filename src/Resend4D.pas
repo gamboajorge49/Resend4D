@@ -13,6 +13,7 @@ type
     ['{CCF6A8A2-6E5E-4D8A-8F7A-1C5F1A7E7D1A}']
     function Get(const AResource, AApiKey: string): string;
     function Post(const AResource, AApiKey, AJsonBody: string): string;
+    function Patch(const AResource, AApiKey, AJsonBody: string): string;
   end;
 
   TResendClientSendMailEvent = procedure(Sender: TObject; AEmailMessage: TEmailMessage) of object;
@@ -22,6 +23,7 @@ type
   public
     function Get(const AResource, AApiKey: string): string;
     function Post(const AResource, AApiKey, AJsonBody: string): string;
+    function Patch(const AResource, AApiKey, AJsonBody: string): string;
   end;
 
   TResendClient = class
@@ -41,6 +43,10 @@ type
     function BatchEmailSend(AEmailMessage: TArray<TEmailMessage>): TObjectList<TEmailResponse>;
     function EmailRetrieve(const AEmailId: string): TEmailResponse;
     function EmailList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TEmailListResponse;
+    function EmailUpdate(const AEmailId, AScheduledAt: string): TEmailResponse;
+    function EmailCancel(const AEmailId: string): TEmailResponse;
+    function AttachmentRetrieve(const AEmailId, AAttachmentId: string): TAttachmentResponse;
+    function AttachmentList(const AEmailId: string): TAttachmentListResponse;
 
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
@@ -197,6 +203,36 @@ begin
   DoAfterSendMail(AEmailMessage, Result);
 end;
 
+function TResendClient.EmailUpdate(const AEmailId, AScheduledAt: string): TEmailResponse;
+var
+  Body: TJSONObject;
+begin
+  Body := TJSONObject.Create;
+  try
+    Body.AddPair('scheduled_at', AScheduledAt);
+    Result := TEmailResponse.CreateFromJson(FHttpClient.Patch('/emails/' + AEmailId, FApiKey, Body.ToJSON));
+  finally
+    Body.Free;
+  end;
+end;
+
+function TResendClient.EmailCancel(const AEmailId: string): TEmailResponse;
+begin
+  Result := TEmailResponse.CreateFromJson(FHttpClient.Post('/emails/' + AEmailId + '/cancel', FApiKey, '{}'));
+end;
+
+function TResendClient.AttachmentRetrieve(const AEmailId, AAttachmentId: string): TAttachmentResponse;
+begin
+  Result := TAttachmentResponse.CreateFromJson(
+    FHttpClient.Get('/emails/' + AEmailId + '/attachments/' + AAttachmentId, FApiKey));
+end;
+
+function TResendClient.AttachmentList(const AEmailId: string): TAttachmentListResponse;
+begin
+  Result := TAttachmentListResponse.CreateFromJson(
+    FHttpClient.Get('/emails/' + AEmailId + '/attachments', FApiKey));
+end;
+
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;
 var
   HTTPClient: THTTPClient;
@@ -237,6 +273,34 @@ begin
 
       if not (Response.StatusCode in [200, 201]) then
         raise Exception.CreateFmt('Error sending email. Status: %d - Response: %s', [Response.StatusCode, Result]);
+    finally
+      RequestStream.Free;
+    end;
+  finally
+    HTTPClient.Free;
+  end;
+end;
+
+function TResendHttpClient.Patch(const AResource, AApiKey, AJsonBody: string): string;
+var
+  HTTPClient: THTTPClient;
+  RequestStream: TStringStream;
+  Response: IHTTPResponse;
+begin
+  Result := '';
+
+  HTTPClient := THTTPClient.Create;
+  try
+    HTTPClient.CustomHeaders['Authorization'] := 'Bearer ' + AApiKey;
+    HTTPClient.ContentType := 'application/json';
+
+    RequestStream := TStringStream.Create(AJsonBody, TEncoding.UTF8);
+    try
+      Response := HTTPClient.Patch('https://api.resend.com' + AResource, RequestStream);
+      Result := Response.ContentAsString(TEncoding.UTF8);
+
+      if not (Response.StatusCode in [200, 201]) then
+        raise Exception.CreateFmt('Error updating email. Status: %d - Response: %s', [Response.StatusCode, Result]);
     finally
       RequestStream.Free;
     end;
