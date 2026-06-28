@@ -87,6 +87,16 @@ type
     procedure ParsesListPayload;
   end;
 
+  TApiKeyCreateResponseTests = class(TTestCase)
+  published
+    procedure ParsesCreatePayload;
+  end;
+
+  TApiKeyListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -120,6 +130,9 @@ type
     procedure BroadcastDeleteUsesDelete;
     procedure LogRetrieveUsesGet;
     procedure LogListBuildsQueryString;
+    procedure ApiKeyCreateUsesPost;
+    procedure ApiKeyListUsesGet;
+    procedure ApiKeyDeleteUsesDelete;
   end;
 
 implementation
@@ -138,6 +151,8 @@ begin
   RegisterTest(TBroadcastListResponseTests.Suite);
   RegisterTest(TLogResponseTests.Suite);
   RegisterTest(TLogListResponseTests.Suite);
+  RegisterTest(TApiKeyCreateResponseTests.Suite);
+  RegisterTest(TApiKeyListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -1356,6 +1371,139 @@ begin
     CheckEquals(0, Response.Data.Count);
   finally
     Response.Free;
+  end;
+end;
+
+procedure TApiKeyCreateResponseTests.ParsesCreatePayload;
+var
+  Response: TApiKeyCreateResponse;
+begin
+  Response := TApiKeyCreateResponse.CreateFromJson(
+    '{' +
+    '"id":"dacf4072-4119-4d88-932f-6202748ac7c8",' +
+    '"object":"api_key",' +
+    '"token":"re_c1tpEyD8_NKFusih9vKVQknRAQfmFcWCv"' +
+    '}');
+  try
+    CheckEquals('api_key', Response.ObjectType);
+    CheckEquals('dacf4072-4119-4d88-932f-6202748ac7c8', Response.Id);
+    CheckEquals('re_c1tpEyD8_NKFusih9vKVQknRAQfmFcWCv', Response.Token);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TApiKeyListResponseTests.ParsesListPayload;
+var
+  Response: TApiKeyListResponse;
+begin
+  Response := TApiKeyListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[{' +
+      '"id":"91f3200a-df72-4654-b0cd-f202395f5354",' +
+      '"name":"Production",' +
+      '"created_at":"2026-04-08 00:11:13.110779+00",' +
+      '"last_used_at":"2026-11-01 17:09:51.813959+00"' +
+    '}]}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('91f3200a-df72-4654-b0cd-f202395f5354', Response.Data[0].Id);
+    CheckEquals('Production', Response.Data[0].Name);
+    CheckEquals('2026-11-01 17:09:51.813959+00', Response.Data[0].LastUsedAt);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.ApiKeyCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TApiKeyCreateResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PostResponse :=
+      '{"id":"dacf4072-4119-4d88-932f-6202748ac7c8","object":"api_key",' +
+      '"token":"re_c1tpEyD8_NKFusih9vKVQknRAQfmFcWCv"}';
+
+    Response := Client.ApiKeyCreate('Production', 'sending_access', '');
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/api-keys', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('dacf4072-4119-4d88-932f-6202748ac7c8', Response.Id);
+      CheckEquals('re_c1tpEyD8_NKFusih9vKVQknRAQfmFcWCv', Response.Token);
+      Check(Pos('"name"', Http.LastBody) > 0);
+      Check(Pos('"permission"', Http.LastBody) > 0);
+      Check(Pos('"domain_id"', Http.LastBody) = 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.ApiKeyListUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TApiKeyListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"list","has_more":false,"data":[' +
+      '{"id":"91f3200a-df72-4654-b0cd-f202395f5354","name":"Production",' +
+      '"created_at":"2026-04-08 00:11:13.110779+00","last_used_at":"2026-11-01 17:09:51.813959+00"}' +
+      ']}';
+
+    Response := Client.ApiKeyList;
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/api-keys', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals(1, Response.Data.Count);
+      CheckEquals('Production', Response.Data[0].Name);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.ApiKeyDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TApiKeyDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"api_key","id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e","deleted":true}';
+
+    Response := Client.ApiKeyDelete('b6d24b8e-af0b-4c3c-be0c-359bbd97381e');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/api-keys/b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
+      CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
   end;
 end;
 

@@ -342,6 +342,63 @@ type
     class function CreateFromJson(AJson: string): TLogListResponse;
   end;
 
+  TApiKeyCreateResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FToken: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Token: string read FToken write FToken;
+
+    class function CreateFromJson(AJson: string): TApiKeyCreateResponse;
+  end;
+
+  TApiKeyDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TApiKeyDeleteResponse;
+  end;
+
+  TApiKeyResponse = class
+  private
+    FId: string;
+    FName: string;
+    FCreatedAt: string;
+    FLastUsedAt: string;
+  public
+    property Id: string read FId write FId;
+    property Name: string read FName write FName;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property LastUsedAt: string read FLastUsedAt write FLastUsedAt;
+
+    class function CreateFromJson(AJson: string): TApiKeyResponse;
+  end;
+
+  TApiKeyListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TApiKeyResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TApiKeyResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TApiKeyListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -1033,6 +1090,126 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TLogResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TApiKeyCreateResponse }
+
+class function TApiKeyCreateResponse.CreateFromJson(AJson: string): TApiKeyCreateResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TApiKeyCreateResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid API key create response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('token')) then
+      Result.FToken := JsonObject.GetValue('token').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TApiKeyDeleteResponse }
+
+class function TApiKeyDeleteResponse.CreateFromJson(AJson: string): TApiKeyDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TApiKeyDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid API key delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TApiKeyResponse }
+
+class function TApiKeyResponse.CreateFromJson(AJson: string): TApiKeyResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+begin
+  Result := TApiKeyResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid API key response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FId := GetStringField('id');
+    Result.FName := GetStringField('name');
+    Result.FCreatedAt := GetStringField('created_at');
+    Result.FLastUsedAt := GetStringField('last_used_at');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TApiKeyListResponse }
+
+constructor TApiKeyListResponse.Create;
+begin
+  FData := TObjectList<TApiKeyResponse>.Create(True);
+end;
+
+destructor TApiKeyListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TApiKeyListResponse.CreateFromJson(AJson: string): TApiKeyListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TApiKeyListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid API key list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TApiKeyResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;

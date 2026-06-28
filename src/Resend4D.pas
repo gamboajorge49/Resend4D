@@ -69,6 +69,11 @@ type
     function LogRetrieve(const ALogId: string): TLogResponse;
     function LogList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TLogListResponse;
 
+    //API Keys
+    function ApiKeyCreate(const AName: string; const APermission: string = ''; const ADomainId: string = ''): TApiKeyCreateResponse;
+    function ApiKeyList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TApiKeyListResponse;
+    function ApiKeyDelete(const AApiKeyId: string): TApiKeyDeleteResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -395,6 +400,69 @@ end;
 function TResendClient.LogRetrieve(const ALogId: string): TLogResponse;
 begin
   Result := TLogResponse.CreateFromJson(FHttpClient.Get('/logs/' + ALogId, FApiKey));
+end;
+
+function TResendClient.ApiKeyCreate(const AName, APermission, ADomainId: string): TApiKeyCreateResponse;
+var
+  Body: TJSONObject;
+begin
+  Body := TJSONObject.Create;
+  try
+    Body.AddPair('name', AName);
+    if APermission <> '' then
+      Body.AddPair('permission', APermission);
+    if ADomainId <> '' then
+      Body.AddPair('domain_id', ADomainId);
+    Result := TApiKeyCreateResponse.CreateFromJson(
+      FHttpClient.Post('/api-keys', FApiKey, Body.ToJSON));
+  finally
+    Body.Free;
+  end;
+end;
+
+function TResendClient.ApiKeyList(const ALimit: Integer; const AAfter: string; const ABefore: string): TApiKeyListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/api-keys';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TApiKeyListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.ApiKeyDelete(const AApiKeyId: string): TApiKeyDeleteResponse;
+begin
+  Result := TApiKeyDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/api-keys/' + AApiKeyId, FApiKey));
 end;
 
 function TResendClient.LogList(const ALimit: Integer; const AAfter: string; const ABefore: string): TLogListResponse;
