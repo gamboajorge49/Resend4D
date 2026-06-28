@@ -298,6 +298,50 @@ type
     class function CreateFromJson(AJson: string): TBroadcastListResponse;
   end;
 
+  TLogResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FCreatedAt: string;
+    FEndpoint: string;
+    FMethod: string;
+    FResponseStatus: Integer;
+    FUserAgent: string;
+    FRequestBody: TJSONObject;
+    FResponseBody: TJSONObject;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property Endpoint: string read FEndpoint write FEndpoint;
+    property Method: string read FMethod write FMethod;
+    property ResponseStatus: Integer read FResponseStatus write FResponseStatus;
+    property UserAgent: string read FUserAgent write FUserAgent;
+    property RequestBody: TJSONObject read FRequestBody;
+    property ResponseBody: TJSONObject read FResponseBody;
+
+    class function CreateFromJson(AJson: string): TLogResponse;
+  end;
+
+  TLogListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TLogResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TLogResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TLogListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -884,6 +928,111 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TBroadcastResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TLogResponse }
+
+constructor TLogResponse.Create;
+begin
+end;
+
+destructor TLogResponse.Destroy;
+begin
+  FreeAndNil(FRequestBody);
+  FreeAndNil(FResponseBody);
+  inherited;
+end;
+
+class function TLogResponse.CreateFromJson(AJson: string): TLogResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  BodyValue: TJSONValue;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+
+  function GetIntField(const Name: string): Integer;
+  var
+    Value: TJSONValue;
+  begin
+    Result := 0;
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := StrToIntDef(Value.Value, 0);
+  end;
+begin
+  Result := TLogResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid log response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FCreatedAt := GetStringField('created_at');
+    Result.FEndpoint := GetStringField('endpoint');
+    Result.FMethod := GetStringField('method');
+    Result.FResponseStatus := GetIntField('response_status');
+    Result.FUserAgent := GetStringField('user_agent');
+
+    BodyValue := JsonObject.GetValue('request_body');
+    if BodyValue is TJSONObject then
+      Result.FRequestBody := TJSONObject.ParseJSONValue(BodyValue.ToJSON) as TJSONObject;
+
+    BodyValue := JsonObject.GetValue('response_body');
+    if BodyValue is TJSONObject then
+      Result.FResponseBody := TJSONObject.ParseJSONValue(BodyValue.ToJSON) as TJSONObject;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TLogListResponse }
+
+constructor TLogListResponse.Create;
+begin
+  FData := TObjectList<TLogResponse>.Create(True);
+end;
+
+destructor TLogListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TLogListResponse.CreateFromJson(AJson: string): TLogListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TLogListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid log list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TLogResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;

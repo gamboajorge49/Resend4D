@@ -77,6 +77,16 @@ type
     procedure ParsesListPayload;
   end;
 
+  TLogResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TLogListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -108,6 +118,8 @@ type
     procedure BroadcastUpdateUsesPatch;
     procedure BroadcastSendUsesPost;
     procedure BroadcastDeleteUsesDelete;
+    procedure LogRetrieveUsesGet;
+    procedure LogListBuildsQueryString;
   end;
 
 implementation
@@ -124,6 +136,8 @@ begin
   RegisterTest(TBroadcastMessageTests.Suite);
   RegisterTest(TBroadcastResponseTests.Suite);
   RegisterTest(TBroadcastListResponseTests.Suite);
+  RegisterTest(TLogResponseTests.Suite);
+  RegisterTest(TLogListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -1223,6 +1237,125 @@ begin
     end;
   finally
     Client.Free;
+  end;
+end;
+
+procedure TLogResponseTests.ParsesRetrievePayload;
+var
+  Response: TLogResponse;
+begin
+  Response := TLogResponse.CreateFromJson(
+    '{' +
+    '"object":"log",' +
+    '"id":"37e4414c-5e25-4dbc-a071-43552a4bd53b",' +
+    '"created_at":"2026-03-30 13:43:54.622865+00",' +
+    '"endpoint":"/emails",' +
+    '"method":"POST",' +
+    '"response_status":200,' +
+    '"user_agent":"resend-node:6.0.3",' +
+    '"request_body":{"from":"Acme <onboarding@resend.dev>","subject":"Hello World"},' +
+    '"response_body":{"id":"4ef9a417-02e9-4d39-ad75-9611e0fcc33c"}' +
+    '}');
+  try
+    CheckEquals('log', Response.ObjectType);
+    CheckEquals('37e4414c-5e25-4dbc-a071-43552a4bd53b', Response.Id);
+    CheckEquals('2026-03-30 13:43:54.622865+00', Response.CreatedAt);
+    CheckEquals('/emails', Response.Endpoint);
+    CheckEquals('POST', Response.Method);
+    CheckEquals(200, Response.ResponseStatus);
+    CheckEquals('resend-node:6.0.3', Response.UserAgent);
+    CheckNotNull(Response.RequestBody);
+    CheckNotNull(Response.ResponseBody);
+    CheckEquals('4ef9a417-02e9-4d39-ad75-9611e0fcc33c',
+      Response.ResponseBody.GetValue('id').Value);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TLogListResponseTests.ParsesListPayload;
+var
+  Response: TLogListResponse;
+begin
+  Response := TLogListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[' +
+      '{"id":"37e4414c-5e25-4dbc-a071-43552a4bd53b",' +
+      '"created_at":"2026-03-30 13:43:54.622865+00",' +
+      '"endpoint":"/emails","method":"POST",' +
+      '"response_status":200,"user_agent":"resend-node:6.0.3"},' +
+      '{"id":"a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d",' +
+      '"created_at":"2026-03-30 12:15:00.123456+00",' +
+      '"endpoint":"/emails/4ef9a417-02e9-4d39-ad75-9611e0fcc33c","method":"GET",' +
+      '"response_status":200,"user_agent":"curl/8.7.1"}' +
+    ']}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(2, Response.Data.Count);
+    CheckEquals('37e4414c-5e25-4dbc-a071-43552a4bd53b', Response.Data[0].Id);
+    CheckEquals('POST', Response.Data[0].Method);
+    CheckEquals(200, Response.Data[0].ResponseStatus);
+    CheckEquals('a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d', Response.Data[1].Id);
+    CheckEquals('GET', Response.Data[1].Method);
+    CheckNull(Response.Data[0].RequestBody);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.LogRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TLogResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"log","id":"37e4414c-5e25-4dbc-a071-43552a4bd53b",' +
+      '"created_at":"2026-03-30 13:43:54.622865+00",' +
+      '"endpoint":"/emails","method":"POST","response_status":200,' +
+      '"user_agent":"resend-node:6.0.3",' +
+      '"request_body":{"from":"Acme <onboarding@resend.dev>"},' +
+      '"response_body":{"id":"4ef9a417-02e9-4d39-ad75-9611e0fcc33c"}}';
+
+    Response := Client.LogRetrieve('37e4414c-5e25-4dbc-a071-43552a4bd53b');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/logs/37e4414c-5e25-4dbc-a071-43552a4bd53b', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('37e4414c-5e25-4dbc-a071-43552a4bd53b', Response.Id);
+      CheckEquals(200, Response.ResponseStatus);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.LogListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TLogListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.LogList(20, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/logs?limit=20&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
   end;
 end;
 

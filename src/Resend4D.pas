@@ -65,6 +65,10 @@ type
     function BroadcastSend(const ABroadcastId: string; const AScheduledAt: string = ''): TBroadcastIdResponse;
     function BroadcastDelete(const ABroadcastId: string): TBroadcastDeleteResponse;
 
+    //Logs
+    function LogRetrieve(const ALogId: string): TLogResponse;
+    function LogList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TLogListResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -386,6 +390,50 @@ function TResendClient.BroadcastDelete(const ABroadcastId: string): TBroadcastDe
 begin
   Result := TBroadcastDeleteResponse.CreateFromJson(
     FHttpClient.Delete('/broadcasts/' + ABroadcastId, FApiKey));
+end;
+
+function TResendClient.LogRetrieve(const ALogId: string): TLogResponse;
+begin
+  Result := TLogResponse.CreateFromJson(FHttpClient.Get('/logs/' + ALogId, FApiKey));
+end;
+
+function TResendClient.LogList(const ALimit: Integer; const AAfter: string; const ABefore: string): TLogListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/logs';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TLogListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;
