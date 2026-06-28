@@ -194,6 +194,110 @@ type
     class function CreateFromJson(AJson: string): TReceivedEmailListResponse;
   end;
 
+  TBroadcastMessage = class
+  private
+    FSegmentId: string;
+    FFrom: string;
+    FSubject: string;
+    FReplyTo: TArray<string>;
+    FHtml: string;
+    FText: string;
+    FName: string;
+    FTopicId: string;
+    FSend: Boolean;
+    FScheduledAt: string;
+  public
+    property SegmentId: string read FSegmentId write FSegmentId;
+    property From: string read FFrom write FFrom;
+    property Subject: string read FSubject write FSubject;
+    property ReplyTo: TArray<string> read FReplyTo write FReplyTo;
+    property Html: string read FHtml write FHtml;
+    property Text: string read FText write FText;
+    property Name: string read FName write FName;
+    property TopicId: string read FTopicId write FTopicId;
+    property Send: Boolean read FSend write FSend;
+    property ScheduledAt: string read FScheduledAt write FScheduledAt;
+
+    function ToJson: string;
+  end;
+
+  TBroadcastIdResponse = class
+  private
+    FId: string;
+  public
+    property Id: string read FId write FId;
+
+    class function CreateFromJson(AJson: string): TBroadcastIdResponse;
+  end;
+
+  TBroadcastResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FName: string;
+    FAudienceId: string;
+    FSegmentId: string;
+    FFrom: string;
+    FSubject: string;
+    FReplyTo: TArray<string>;
+    FPreviewText: string;
+    FHtml: string;
+    FText: string;
+    FStatus: string;
+    FCreatedAt: string;
+    FScheduledAt: string;
+    FSentAt: string;
+    FTopicId: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Name: string read FName write FName;
+    property AudienceId: string read FAudienceId write FAudienceId;
+    property SegmentId: string read FSegmentId write FSegmentId;
+    property From: string read FFrom write FFrom;
+    property Subject: string read FSubject write FSubject;
+    property ReplyTo: TArray<string> read FReplyTo write FReplyTo;
+    property PreviewText: string read FPreviewText write FPreviewText;
+    property Html: string read FHtml write FHtml;
+    property Text: string read FText write FText;
+    property Status: string read FStatus write FStatus;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property ScheduledAt: string read FScheduledAt write FScheduledAt;
+    property SentAt: string read FSentAt write FSentAt;
+    property TopicId: string read FTopicId write FTopicId;
+
+    class function CreateFromJson(AJson: string): TBroadcastResponse;
+  end;
+
+  TBroadcastDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TBroadcastDeleteResponse;
+  end;
+
+  TBroadcastListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TBroadcastResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TBroadcastResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TBroadcastListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -591,6 +695,195 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TReceivedEmailResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TBroadcastMessage }
+
+function TBroadcastMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+  LJsonReplyTo: TJSONArray;
+  LEmail: string;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FSegmentId <> '' then
+      LJson.AddPair('segment_id', FSegmentId);
+    if FFrom <> '' then
+      LJson.AddPair('from', FFrom);
+    if FSubject <> '' then
+      LJson.AddPair('subject', FSubject);
+    if FHtml <> '' then
+      LJson.AddPair('html', FHtml);
+    if FText <> '' then
+      LJson.AddPair('text', FText);
+    if FName <> '' then
+      LJson.AddPair('name', FName);
+    if FTopicId <> '' then
+      LJson.AddPair('topic_id', FTopicId);
+    if Length(FReplyTo) > 0 then
+    begin
+      LJsonReplyTo := TJSONArray.Create;
+      for LEmail in FReplyTo do
+        LJsonReplyTo.Add(LEmail);
+      LJson.AddPair('reply_to', LJsonReplyTo);
+    end;
+    if FSend then
+      LJson.AddPair('send', TJSONBool.Create(True));
+    if FScheduledAt <> '' then
+      LJson.AddPair('scheduled_at', FScheduledAt);
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TBroadcastIdResponse }
+
+class function TBroadcastIdResponse.CreateFromJson(AJson: string): TBroadcastIdResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TBroadcastIdResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid broadcast response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TBroadcastResponse }
+
+class function TBroadcastResponse.CreateFromJson(AJson: string): TBroadcastResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+
+  function GetStringArrayField(const Name: string): TArray<string>;
+  var
+    ArrayValue: TJSONValue;
+    ArrayItem: TJSONValue;
+    Index: Integer;
+  begin
+    SetLength(Result, 0);
+    ArrayValue := JsonObject.GetValue(Name);
+    if ArrayValue is TJSONArray then
+    begin
+      SetLength(Result, TJSONArray(ArrayValue).Count);
+      Index := 0;
+      for ArrayItem in TJSONArray(ArrayValue) do
+      begin
+        Result[Index] := ArrayItem.Value;
+        Inc(Index);
+      end;
+    end;
+  end;
+begin
+  Result := TBroadcastResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid broadcast response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FName := GetStringField('name');
+    Result.FAudienceId := GetStringField('audience_id');
+    Result.FSegmentId := GetStringField('segment_id');
+    Result.FFrom := GetStringField('from');
+    Result.FSubject := GetStringField('subject');
+    Result.FPreviewText := GetStringField('preview_text');
+    Result.FHtml := GetStringField('html');
+    Result.FText := GetStringField('text');
+    Result.FStatus := GetStringField('status');
+    Result.FCreatedAt := GetStringField('created_at');
+    Result.FScheduledAt := GetStringField('scheduled_at');
+    Result.FSentAt := GetStringField('sent_at');
+    Result.FTopicId := GetStringField('topic_id');
+    Result.FReplyTo := GetStringArrayField('reply_to');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TBroadcastDeleteResponse }
+
+class function TBroadcastDeleteResponse.CreateFromJson(AJson: string): TBroadcastDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TBroadcastDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid broadcast delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TBroadcastListResponse }
+
+constructor TBroadcastListResponse.Create;
+begin
+  FData := TObjectList<TBroadcastResponse>.Create(True);
+end;
+
+destructor TBroadcastListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TBroadcastListResponse.CreateFromJson(AJson: string): TBroadcastListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TBroadcastListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid broadcast list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TBroadcastResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;

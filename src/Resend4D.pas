@@ -13,6 +13,7 @@ type
     function Get(const AResource, AApiKey: string): string;
     function Post(const AResource, AApiKey, AJsonBody: string): string;
     function Patch(const AResource, AApiKey, AJsonBody: string): string;
+    function Delete(const AResource, AApiKey: string): string;
   end;
 
   TResendClientSendMailEvent = procedure(Sender: TObject; AEmailMessage: TEmailMessage) of object;
@@ -24,6 +25,7 @@ type
     function Get(const AResource, AApiKey: string): string;
     function Post(const AResource, AApiKey, AJsonBody: string): string;
     function Patch(const AResource, AApiKey, AJsonBody: string): string;
+    function Delete(const AResource, AApiKey: string): string;
   end;
 
   TResendClient = class
@@ -54,6 +56,14 @@ type
     function ReceivedEmailList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TReceivedEmailListResponse;
     function ReceivedAttachmentRetrieve(const AEmailId, AAttachmentId: string): TAttachmentResponse;
     function ReceivedAttachmentList(const AEmailId: string): TAttachmentListResponse;
+
+    //Broadcasts
+    function BroadcastCreate(ABroadcast: TBroadcastMessage): TBroadcastIdResponse;
+    function BroadcastRetrieve(const ABroadcastId: string): TBroadcastResponse;
+    function BroadcastList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TBroadcastListResponse;
+    function BroadcastUpdate(const ABroadcastId: string; ABroadcast: TBroadcastMessage): TBroadcastIdResponse;
+    function BroadcastSend(const ABroadcastId: string; const AScheduledAt: string = ''): TBroadcastIdResponse;
+    function BroadcastDelete(const ABroadcastId: string): TBroadcastDeleteResponse;
 
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
@@ -300,6 +310,84 @@ begin
     FHttpClient.Get('/emails/receiving/' + AEmailId + '/attachments', FApiKey));
 end;
 
+function TResendClient.BroadcastCreate(ABroadcast: TBroadcastMessage): TBroadcastIdResponse;
+begin
+  Result := TBroadcastIdResponse.CreateFromJson(
+    FHttpClient.Post('/broadcasts', FApiKey, ABroadcast.ToJson));
+end;
+
+function TResendClient.BroadcastRetrieve(const ABroadcastId: string): TBroadcastResponse;
+begin
+  Result := TBroadcastResponse.CreateFromJson(
+    FHttpClient.Get('/broadcasts/' + ABroadcastId, FApiKey));
+end;
+
+function TResendClient.BroadcastList(const ALimit: Integer; const AAfter: string; const ABefore: string): TBroadcastListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/broadcasts';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TBroadcastListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.BroadcastUpdate(const ABroadcastId: string; ABroadcast: TBroadcastMessage): TBroadcastIdResponse;
+begin
+  Result := TBroadcastIdResponse.CreateFromJson(
+    FHttpClient.Patch('/broadcasts/' + ABroadcastId, FApiKey, ABroadcast.ToJson));
+end;
+
+function TResendClient.BroadcastSend(const ABroadcastId: string; const AScheduledAt: string): TBroadcastIdResponse;
+var
+  Body: TJSONObject;
+begin
+  Body := TJSONObject.Create;
+  try
+    if AScheduledAt <> '' then
+      Body.AddPair('scheduled_at', AScheduledAt);
+    Result := TBroadcastIdResponse.CreateFromJson(
+      FHttpClient.Post('/broadcasts/' + ABroadcastId + '/send', FApiKey, Body.ToJSON));
+  finally
+    Body.Free;
+  end;
+end;
+
+function TResendClient.BroadcastDelete(const ABroadcastId: string): TBroadcastDeleteResponse;
+begin
+  Result := TBroadcastDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/broadcasts/' + ABroadcastId, FApiKey));
+end;
+
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;
 var
   HTTPClient: THTTPClient;
@@ -371,6 +459,26 @@ begin
     finally
       RequestStream.Free;
     end;
+  finally
+    HTTPClient.Free;
+  end;
+end;
+
+function TResendHttpClient.Delete(const AResource, AApiKey: string): string;
+var
+  HTTPClient: THTTPClient;
+  Response: IHTTPResponse;
+begin
+  Result := '';
+
+  HTTPClient := THTTPClient.Create;
+  try
+    HTTPClient.CustomHeaders['Authorization'] := 'Bearer ' + AApiKey;
+    Response := HTTPClient.Delete('https://api.resend.com' + AResource);
+    Result := Response.ContentAsString(TEncoding.UTF8);
+
+    if not (Response.StatusCode in [200, 201]) then
+      raise Exception.CreateFmt('Error deleting resource. Status: %d - Response: %s', [Response.StatusCode, Result]);
   finally
     HTTPClient.Free;
   end;

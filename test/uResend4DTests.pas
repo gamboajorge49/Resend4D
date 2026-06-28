@@ -16,10 +16,12 @@ type
     GetResponse: string;
     PostResponse: string;
     PatchResponse: string;
+    DeleteResponse: string;
 
     function Get(const AResource, AApiKey: string): string;
     function Post(const AResource, AApiKey, AJsonBody: string): string;
     function Patch(const AResource, AApiKey, AJsonBody: string): string;
+    function Delete(const AResource, AApiKey: string): string;
   end;
 
   TEmailMessageTests = class(TTestCase)
@@ -58,6 +60,23 @@ type
     procedure ParsesListPayload;
   end;
 
+  TBroadcastMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesRequiredFields;
+    procedure ToJsonIncludesSendWhenTrue;
+    procedure ToJsonOmitsSendWhenFalse;
+  end;
+
+  TBroadcastResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TBroadcastListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -83,6 +102,12 @@ type
     procedure ReceivedEmailListBuildsQueryString;
     procedure ReceivedAttachmentRetrieveUsesGet;
     procedure ReceivedAttachmentListUsesGet;
+    procedure BroadcastCreateUsesPost;
+    procedure BroadcastRetrieveUsesGet;
+    procedure BroadcastListBuildsQueryString;
+    procedure BroadcastUpdateUsesPatch;
+    procedure BroadcastSendUsesPost;
+    procedure BroadcastDeleteUsesDelete;
   end;
 
 implementation
@@ -96,6 +121,9 @@ begin
   RegisterTest(TAttachmentListResponseTests.Suite);
   RegisterTest(TReceivedEmailResponseTests.Suite);
   RegisterTest(TReceivedEmailListResponseTests.Suite);
+  RegisterTest(TBroadcastMessageTests.Suite);
+  RegisterTest(TBroadcastResponseTests.Suite);
+  RegisterTest(TBroadcastListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -123,6 +151,14 @@ begin
   LastApiKey := AApiKey;
   LastBody := AJsonBody;
   Result := PatchResponse;
+end;
+
+function TMockResendHttpClient.Delete(const AResource, AApiKey: string): string;
+begin
+  LastMethod := 'DELETE';
+  LastResource := AResource;
+  LastApiKey := AApiKey;
+  Result := DeleteResponse;
 end;
 
 procedure TResendClientTests.ResetEventLog;
@@ -871,6 +907,317 @@ begin
       CheckEquals('re_test', Http.LastApiKey);
       CheckEquals(1, Response.Data.Count);
       CheckEquals('2a0c9ce0-3112-4728-976e-47ddcd16a318', Response.Data[0].Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TBroadcastMessageTests.ToJsonIncludesRequiredFields;
+var
+  Msg: TBroadcastMessage;
+  Json: string;
+begin
+  Msg := TBroadcastMessage.Create;
+  try
+    Msg.SegmentId := '78261eea-8f8b-4381-83c6-79fa7120f1cf';
+    Msg.From := 'Acme <onboarding@resend.dev>';
+    Msg.Subject := 'hello world';
+    Msg.Html := '<p>Hello!</p>';
+    Msg.ReplyTo := ['reply@example.com'];
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"segment_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf"', Json) > 0);
+    Check(Pos('"from":"Acme <onboarding@resend.dev>"', Json) > 0);
+    Check(Pos('"subject":"hello world"', Json) > 0);
+    Check(Pos('"html":"<p>Hello!</p>"', Json) > 0);
+    Check(Pos('"reply_to"', Json) > 0);
+    Check(Pos('"send"', Json) = 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TBroadcastMessageTests.ToJsonIncludesSendWhenTrue;
+var
+  Msg: TBroadcastMessage;
+  Json: string;
+begin
+  Msg := TBroadcastMessage.Create;
+  try
+    Msg.SegmentId := '78261eea-8f8b-4381-83c6-79fa7120f1cf';
+    Msg.From := 'Acme <onboarding@resend.dev>';
+    Msg.Subject := 'hello world';
+    Msg.Send := True;
+    Msg.ScheduledAt := 'in 1 hour';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"send":true', Json) > 0);
+    Check(Pos('"scheduled_at":"in 1 hour"', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TBroadcastMessageTests.ToJsonOmitsSendWhenFalse;
+var
+  Msg: TBroadcastMessage;
+  Json: string;
+begin
+  Msg := TBroadcastMessage.Create;
+  try
+    Msg.SegmentId := '78261eea-8f8b-4381-83c6-79fa7120f1cf';
+    Msg.From := 'Acme <onboarding@resend.dev>';
+    Msg.Subject := 'hello world';
+    Msg.Send := False;
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"send"', Json) = 0);
+    Check(Pos('"scheduled_at"', Json) = 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TBroadcastResponseTests.ParsesRetrievePayload;
+var
+  Response: TBroadcastResponse;
+begin
+  Response := TBroadcastResponse.CreateFromJson(
+    '{' +
+    '"object":"broadcast",' +
+    '"id":"559ac32e-9ef5-46fb-82a1-b76b840c0f7b",' +
+    '"name":"Announcements",' +
+    '"audience_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+    '"segment_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+    '"from":"Acme <onboarding@resend.dev>",' +
+    '"subject":"hello world",' +
+    '"reply_to":null,' +
+    '"preview_text":"Check out our latest announcements",' +
+    '"html":"<p>Hello!</p>",' +
+    '"text":"Hello!",' +
+    '"status":"draft",' +
+    '"created_at":"2026-12-01 19:32:22.980+00",' +
+    '"scheduled_at":null,' +
+    '"sent_at":null,' +
+    '"topic_id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e"' +
+    '}');
+  try
+    CheckEquals('broadcast', Response.ObjectType);
+    CheckEquals('559ac32e-9ef5-46fb-82a1-b76b840c0f7b', Response.Id);
+    CheckEquals('Announcements', Response.Name);
+    CheckEquals('78261eea-8f8b-4381-83c6-79fa7120f1cf', Response.SegmentId);
+    CheckEquals('Acme <onboarding@resend.dev>', Response.From);
+    CheckEquals('hello world', Response.Subject);
+    CheckEquals('Check out our latest announcements', Response.PreviewText);
+    CheckEquals('draft', Response.Status);
+    CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.TopicId);
+    CheckEquals(0, Length(Response.ReplyTo));
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TBroadcastListResponseTests.ParsesListPayload;
+var
+  Response: TBroadcastListResponse;
+begin
+  Response := TBroadcastListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[' +
+      '{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794","name":"Announcements",' +
+      '"audience_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"segment_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"status":"draft","created_at":"2026-11-01 15:13:31.723+00",' +
+      '"scheduled_at":null,"sent_at":null},' +
+      '{"id":"559ac32e-9ef5-46fb-82a1-b76b840c0f7b","name":"Black Friday",' +
+      '"audience_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"segment_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"status":"sent","created_at":"2026-12-01 19:32:22.980+00",' +
+      '"scheduled_at":"2026-12-02 19:32:22.980+00","sent_at":"2026-12-02 19:32:22.980+00"}' +
+    ']}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(2, Response.Data.Count);
+    CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Data[0].Id);
+    CheckEquals('draft', Response.Data[0].Status);
+    CheckEquals('559ac32e-9ef5-46fb-82a1-b76b840c0f7b', Response.Data[1].Id);
+    CheckEquals('sent', Response.Data[1].Status);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.BroadcastCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TBroadcastMessage;
+  Response: TBroadcastIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TBroadcastMessage.Create;
+  try
+    Http.PostResponse := '{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}';
+    Msg.SegmentId := '78261eea-8f8b-4381-83c6-79fa7120f1cf';
+    Msg.From := 'Acme <onboarding@resend.dev>';
+    Msg.Subject := 'hello world';
+    Msg.Html := '<p>Hello!</p>';
+
+    Response := Client.BroadcastCreate(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/broadcasts', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Id);
+      Check(Pos('"segment_id"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.BroadcastRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TBroadcastResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"broadcast","id":"559ac32e-9ef5-46fb-82a1-b76b840c0f7b",' +
+      '"name":"Announcements","audience_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"segment_id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"from":"Acme <onboarding@resend.dev>","subject":"hello world",' +
+      '"reply_to":null,"preview_text":"","html":"","text":"","status":"draft",' +
+      '"created_at":"2026-12-01 19:32:22.980+00","scheduled_at":null,' +
+      '"sent_at":null,"topic_id":null}';
+
+    Response := Client.BroadcastRetrieve('559ac32e-9ef5-46fb-82a1-b76b840c0f7b');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/broadcasts/559ac32e-9ef5-46fb-82a1-b76b840c0f7b', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('559ac32e-9ef5-46fb-82a1-b76b840c0f7b', Response.Id);
+      CheckEquals('draft', Response.Status);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.BroadcastListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TBroadcastListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.BroadcastList(5, '', 'before-id');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/broadcasts?limit=5&before=before-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.BroadcastUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TBroadcastMessage;
+  Response: TBroadcastIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TBroadcastMessage.Create;
+  try
+    Http.PatchResponse := '{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}';
+    Msg.Html := '<p>Updated!</p>';
+
+    Response := Client.BroadcastUpdate('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Msg);
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/broadcasts/49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Id);
+      Check(Pos('"html"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.BroadcastSendUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TBroadcastIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PostResponse := '{"id":"559ac32e-9ef5-46fb-82a1-b76b840c0f7b"}';
+
+    Response := Client.BroadcastSend('559ac32e-9ef5-46fb-82a1-b76b840c0f7b', 'in 1 min');
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/broadcasts/559ac32e-9ef5-46fb-82a1-b76b840c0f7b/send', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('559ac32e-9ef5-46fb-82a1-b76b840c0f7b', Response.Id);
+      Check(Pos('"scheduled_at"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.BroadcastDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TBroadcastDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"broadcast","id":"559ac32e-9ef5-46fb-82a1-b76b840c0f7b","deleted":true}';
+
+    Response := Client.BroadcastDelete('559ac32e-9ef5-46fb-82a1-b76b840c0f7b');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/broadcasts/559ac32e-9ef5-46fb-82a1-b76b840c0f7b', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('559ac32e-9ef5-46fb-82a1-b76b840c0f7b', Response.Id);
+      CheckEquals(True, Response.Deleted);
     finally
       Response.Free;
     end;
