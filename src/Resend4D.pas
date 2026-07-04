@@ -74,6 +74,13 @@ type
     function ApiKeyList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TApiKeyListResponse;
     function ApiKeyDelete(const AApiKeyId: string): TApiKeyDeleteResponse;
 
+    //Contacts
+    function ContactCreate(AContact: TContactMessage): TContactIdResponse;
+    function ContactRetrieve(const AIdOrEmail: string): TContactResponse;
+    function ContactList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TContactListResponse;
+    function ContactUpdate(const AIdOrEmail: string; AContact: TContactMessage): TContactIdResponse;
+    function ContactDelete(const AIdOrEmail: string): TContactDeleteResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -502,6 +509,69 @@ begin
     AddQueryParam('before', ABefore);
 
   Result := TLogListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.ContactCreate(AContact: TContactMessage): TContactIdResponse;
+begin
+  Result := TContactIdResponse.CreateFromJson(
+    FHttpClient.Post('/contacts', FApiKey, AContact.ToJson));
+end;
+
+function TResendClient.ContactRetrieve(const AIdOrEmail: string): TContactResponse;
+begin
+  Result := TContactResponse.CreateFromJson(
+    FHttpClient.Get('/contacts/' + AIdOrEmail, FApiKey));
+end;
+
+function TResendClient.ContactList(const ALimit: Integer; const AAfter: string; const ABefore: string): TContactListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/contacts';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TContactListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.ContactUpdate(const AIdOrEmail: string; AContact: TContactMessage): TContactIdResponse;
+begin
+  Result := TContactIdResponse.CreateFromJson(
+    FHttpClient.Patch('/contacts/' + AIdOrEmail, FApiKey, AContact.ToJson));
+end;
+
+function TResendClient.ContactDelete(const AIdOrEmail: string): TContactDeleteResponse;
+begin
+  Result := TContactDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/contacts/' + AIdOrEmail, FApiKey));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;

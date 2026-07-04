@@ -102,13 +102,23 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | `ApiKeyList(limit?, after?, before?)` | `GET /api-keys` |
 | `ApiKeyDelete(id)` | `DELETE /api-keys/{id}` |
 
+### Contacts
+
+| Method | HTTP |
+|---|---|
+| `ContactCreate(msg)` | `POST /contacts` |
+| `ContactRetrieve(idOrEmail)` | `GET /contacts/{idOrEmail}` |
+| `ContactList(limit?, after?, before?)` | `GET /contacts` |
+| `ContactUpdate(idOrEmail, msg)` | `PATCH /contacts/{idOrEmail}` |
+| `ContactDelete(idOrEmail)` | `DELETE /contacts/{idOrEmail}` |
+
 ## Planned Operations
 
 | Group | Operations |
 |---|---|
 | **Domains** | Create, Retrieve, List, Update, Delete, Verify, Claim, Verify Claim, Get Claim |
 | **Audiences** | Create, Retrieve, List, Delete |
-| **Contacts** | Create, Retrieve, List, Update, Delete, Import, Get Import, List Imports, Get Topics, Update Topics, Add to Segment, List Segments, Delete from Segment |
+| **Contacts** | Import, Get Import, List Imports, Get Topics, Update Topics, Add to Segment, List Segments, Delete from Segment |
 | **Contact Properties** | Create, Retrieve, List, Update, Delete |
 | **Segments** | Create, Retrieve, List Contacts, Delete |
 | **Templates** | Create, Retrieve, List, Update, Delete, Duplicate, Publish |

@@ -399,6 +399,86 @@ type
     class function CreateFromJson(AJson: string): TApiKeyListResponse;
   end;
 
+  TContactMessage = class
+  private
+    FEmail: string;
+    FFirstName: string;
+    FLastName: string;
+    FUnsubscribed: Boolean;
+  public
+    property Email: string read FEmail write FEmail;
+    property FirstName: string read FFirstName write FFirstName;
+    property LastName: string read FLastName write FLastName;
+    property Unsubscribed: Boolean read FUnsubscribed write FUnsubscribed;
+
+    function ToJson: string;
+  end;
+
+  TContactIdResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+
+    class function CreateFromJson(AJson: string): TContactIdResponse;
+  end;
+
+  TContactResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FEmail: string;
+    FFirstName: string;
+    FLastName: string;
+    FCreatedAt: string;
+    FUnsubscribed: Boolean;
+    FProperties: TJSONObject;
+  public
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Email: string read FEmail write FEmail;
+    property FirstName: string read FFirstName write FFirstName;
+    property LastName: string read FLastName write FLastName;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property Unsubscribed: Boolean read FUnsubscribed write FUnsubscribed;
+    property Properties: TJSONObject read FProperties;
+
+    class function CreateFromJson(AJson: string): TContactResponse;
+  end;
+
+  TContactDeleteResponse = class
+  private
+    FObjectType: string;
+    FContact: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Contact: string read FContact write FContact;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TContactDeleteResponse;
+  end;
+
+  TContactListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TContactResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TContactResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TContactListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -1210,6 +1290,160 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TApiKeyResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TContactMessage }
+
+function TContactMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FEmail <> '' then
+      LJson.AddPair('email', FEmail);
+    if FFirstName <> '' then
+      LJson.AddPair('first_name', FFirstName);
+    if FLastName <> '' then
+      LJson.AddPair('last_name', FLastName);
+    LJson.AddPair('unsubscribed', TJSONBool.Create(FUnsubscribed));
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TContactIdResponse }
+
+class function TContactIdResponse.CreateFromJson(AJson: string): TContactIdResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TContactIdResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid contact response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TContactResponse }
+
+destructor TContactResponse.Destroy;
+begin
+  FreeAndNil(FProperties);
+  inherited;
+end;
+
+class function TContactResponse.CreateFromJson(AJson: string): TContactResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  PropertiesValue: TJSONValue;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+begin
+  Result := TContactResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid contact response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FEmail := GetStringField('email');
+    Result.FFirstName := GetStringField('first_name');
+    Result.FLastName := GetStringField('last_name');
+    Result.FCreatedAt := GetStringField('created_at');
+    if Assigned(JsonObject.GetValue('unsubscribed')) then
+      Result.FUnsubscribed := SameText(JsonObject.GetValue('unsubscribed').Value, 'true');
+
+    PropertiesValue := JsonObject.GetValue('properties');
+    if PropertiesValue is TJSONObject then
+      Result.FProperties := TJSONObject.ParseJSONValue(PropertiesValue.ToJSON) as TJSONObject;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TContactDeleteResponse }
+
+class function TContactDeleteResponse.CreateFromJson(AJson: string): TContactDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TContactDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid contact delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('contact')) then
+      Result.FContact := JsonObject.GetValue('contact').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TContactListResponse }
+
+constructor TContactListResponse.Create;
+begin
+  FData := TObjectList<TContactResponse>.Create(True);
+end;
+
+destructor TContactListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TContactListResponse.CreateFromJson(AJson: string): TContactListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TContactListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid contact list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TContactResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;

@@ -97,6 +97,22 @@ type
     procedure ParsesListPayload;
   end;
 
+  TContactMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesFields;
+    procedure ToJsonOmitsEmptyOptionalFields;
+  end;
+
+  TContactResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TContactListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -133,6 +149,11 @@ type
     procedure ApiKeyCreateUsesPost;
     procedure ApiKeyListUsesGet;
     procedure ApiKeyDeleteUsesDelete;
+    procedure ContactCreateUsesPost;
+    procedure ContactRetrieveUsesGet;
+    procedure ContactListBuildsQueryString;
+    procedure ContactUpdateUsesPatch;
+    procedure ContactDeleteUsesDelete;
   end;
 
 implementation
@@ -153,6 +174,9 @@ begin
   RegisterTest(TLogListResponseTests.Suite);
   RegisterTest(TApiKeyCreateResponseTests.Suite);
   RegisterTest(TApiKeyListResponseTests.Suite);
+  RegisterTest(TContactMessageTests.Suite);
+  RegisterTest(TContactResponseTests.Suite);
+  RegisterTest(TContactListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -1498,6 +1522,245 @@ begin
       CheckEquals('/api-keys/b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Http.LastResource);
       CheckEquals('re_test', Http.LastApiKey);
       CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
+      CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TContactMessageTests.ToJsonIncludesFields;
+var
+  Msg: TContactMessage;
+  Json: string;
+begin
+  Msg := TContactMessage.Create;
+  try
+    Msg.Email := 'steve.wozniak@gmail.com';
+    Msg.FirstName := 'Steve';
+    Msg.LastName := 'Wozniak';
+    Msg.Unsubscribed := False;
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"email":"steve.wozniak@gmail.com"', Json) > 0);
+    Check(Pos('"first_name":"Steve"', Json) > 0);
+    Check(Pos('"last_name":"Wozniak"', Json) > 0);
+    Check(Pos('"unsubscribed":false', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TContactMessageTests.ToJsonOmitsEmptyOptionalFields;
+var
+  Msg: TContactMessage;
+  Json: string;
+begin
+  Msg := TContactMessage.Create;
+  try
+    Msg.Unsubscribed := True;
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"email"', Json) = 0);
+    Check(Pos('"first_name"', Json) = 0);
+    Check(Pos('"last_name"', Json) = 0);
+    Check(Pos('"unsubscribed":true', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TContactResponseTests.ParsesRetrievePayload;
+var
+  Response: TContactResponse;
+begin
+  Response := TContactResponse.CreateFromJson(
+    '{' +
+    '"object":"contact",' +
+    '"id":"e169aa45-1ecf-4183-9955-b1499d5701d3",' +
+    '"email":"steve.wozniak@gmail.com",' +
+    '"first_name":"Steve",' +
+    '"last_name":"Wozniak",' +
+    '"created_at":"2026-10-06 23:47:56.678+00",' +
+    '"unsubscribed":false,' +
+    '"properties":{"company_name":"Acme Corp","department":"Engineering"}' +
+    '}');
+  try
+    CheckEquals('contact', Response.ObjectType);
+    CheckEquals('e169aa45-1ecf-4183-9955-b1499d5701d3', Response.Id);
+    CheckEquals('steve.wozniak@gmail.com', Response.Email);
+    CheckEquals('Steve', Response.FirstName);
+    CheckEquals('Wozniak', Response.LastName);
+    CheckEquals('2026-10-06 23:47:56.678+00', Response.CreatedAt);
+    CheckEquals(False, Response.Unsubscribed);
+    CheckNotNull(Response.Properties);
+    CheckEquals('Acme Corp', Response.Properties.GetValue('company_name').Value);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TContactListResponseTests.ParsesListPayload;
+var
+  Response: TContactListResponse;
+begin
+  Response := TContactListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[{' +
+      '"id":"e169aa45-1ecf-4183-9955-b1499d5701d3",' +
+      '"email":"steve.wozniak@gmail.com",' +
+      '"first_name":"Steve",' +
+      '"last_name":"Wozniak",' +
+      '"created_at":"2026-10-06 23:47:56.678+00",' +
+      '"unsubscribed":false' +
+    '}]}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('e169aa45-1ecf-4183-9955-b1499d5701d3', Response.Data[0].Id);
+    CheckEquals('steve.wozniak@gmail.com', Response.Data[0].Email);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.ContactCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TContactMessage;
+  Response: TContactIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TContactMessage.Create;
+  try
+    Http.PostResponse := '{"object":"contact","id":"479e3145-dd38-476b-932c-529ceb705947"}';
+    Msg.Email := 'steve.wozniak@gmail.com';
+    Msg.FirstName := 'Steve';
+    Msg.LastName := 'Wozniak';
+
+    Response := Client.ContactCreate(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/contacts', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('479e3145-dd38-476b-932c-529ceb705947', Response.Id);
+      Check(Pos('"email"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.ContactRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TContactResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"contact","id":"e169aa45-1ecf-4183-9955-b1499d5701d3",' +
+      '"email":"steve.wozniak@gmail.com","first_name":"Steve","last_name":"Wozniak",' +
+      '"created_at":"2026-10-06 23:47:56.678+00","unsubscribed":false,"properties":{}}';
+
+    Response := Client.ContactRetrieve('e169aa45-1ecf-4183-9955-b1499d5701d3');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/contacts/e169aa45-1ecf-4183-9955-b1499d5701d3', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('e169aa45-1ecf-4183-9955-b1499d5701d3', Response.Id);
+      CheckEquals('steve.wozniak@gmail.com', Response.Email);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.ContactListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TContactListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.ContactList(15, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/contacts?limit=15&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.ContactUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TContactMessage;
+  Response: TContactIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TContactMessage.Create;
+  try
+    Http.PatchResponse := '{"object":"contact","id":"479e3145-dd38-476b-932c-529ceb705947"}';
+    Msg.Unsubscribed := True;
+
+    Response := Client.ContactUpdate('e169aa45-1ecf-4183-9955-b1499d5701d3', Msg);
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/contacts/e169aa45-1ecf-4183-9955-b1499d5701d3', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('479e3145-dd38-476b-932c-529ceb705947', Response.Id);
+      Check(Pos('"unsubscribed":true', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.ContactDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TContactDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"contact","contact":"520784e2-887d-4c25-b53c-4ad46ad38100","deleted":true}';
+
+    Response := Client.ContactDelete('520784e2-887d-4c25-b53c-4ad46ad38100');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/contacts/520784e2-887d-4c25-b53c-4ad46ad38100', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('520784e2-887d-4c25-b53c-4ad46ad38100', Response.Contact);
       CheckEquals(True, Response.Deleted);
     finally
       Response.Free;
