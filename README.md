@@ -157,6 +157,17 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | `AutomationRunRetrieve(id, runId)` | `GET /automations/{id}/runs/{runId}` |
 | `AutomationRunList(id, limit?, after?, before?)` | `GET /automations/{id}/runs` |
 
+### Events
+
+| Method | HTTP |
+|---|---|
+| `EventCreate(msg)` | `POST /events` |
+| `EventRetrieve(idOrName)` | `GET /events/{idOrName}` |
+| `EventList(limit?, after?, before?)` | `GET /events` |
+| `EventUpdate(idOrName, schemaJson)` | `PATCH /events/{idOrName}` |
+| `EventDelete(idOrName)` | `DELETE /events/{idOrName}` |
+| `EventSend(msg)` | `POST /events/send` |
+
 ## Planned Operations
 
 | Group | Operations |
@@ -165,7 +176,6 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | **Audiences** | Create, Retrieve, List, Delete |
 | **Contacts** | Import, Get Import, List Imports, Get Topics, Update Topics, Add to Segment, List Segments, Delete from Segment |
 | **Contact Properties** | Create, Retrieve, List, Update, Delete |
-| **Events** | Create, Retrieve, List, Update, Delete, Send |
 | **Topics** | Create, Retrieve, List, Update, Delete |
 
 ## Ownership Rules

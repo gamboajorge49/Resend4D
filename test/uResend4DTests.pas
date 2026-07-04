@@ -171,6 +171,26 @@ type
     procedure ParsesRetrievePayload;
   end;
 
+  TEventMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesNameAndSchema;
+  end;
+
+  TEventSendMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesFields;
+  end;
+
+  TEventResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TEventListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -237,6 +257,12 @@ type
     procedure AutomationStopUsesPost;
     procedure AutomationRunRetrieveUsesGet;
     procedure AutomationRunListBuildsQueryString;
+    procedure EventCreateUsesPost;
+    procedure EventRetrieveUsesGet;
+    procedure EventListBuildsQueryString;
+    procedure EventUpdateUsesPatch;
+    procedure EventDeleteUsesDelete;
+    procedure EventSendUsesPost;
   end;
 
 implementation
@@ -271,6 +297,10 @@ begin
   RegisterTest(TAutomationMessageTests.Suite);
   RegisterTest(TAutomationResponseTests.Suite);
   RegisterTest(TAutomationRunResponseTests.Suite);
+  RegisterTest(TEventMessageTests.Suite);
+  RegisterTest(TEventSendMessageTests.Suite);
+  RegisterTest(TEventResponseTests.Suite);
+  RegisterTest(TEventListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -2905,6 +2935,268 @@ begin
     CheckEquals(0, Response.Data.Count);
   finally
     Response.Free;
+  end;
+end;
+
+procedure TEventMessageTests.ToJsonIncludesNameAndSchema;
+var
+  Msg: TEventMessage;
+  Json: string;
+begin
+  Msg := TEventMessage.Create;
+  try
+    Msg.Name := 'user.created';
+    Msg.SchemaJson := '{"plan":"string"}';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"name":"user.created"', Json) > 0);
+    Check(Pos('"schema":{', Json) > 0);
+    Check(Pos('"plan":"string"', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TEventSendMessageTests.ToJsonIncludesFields;
+var
+  Msg: TEventSendMessage;
+  Json: string;
+begin
+  Msg := TEventSendMessage.Create;
+  try
+    Msg.Event := 'user.created';
+    Msg.Email := 'steve@example.com';
+    Msg.PayloadJson := '{"plan":"pro"}';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"event":"user.created"', Json) > 0);
+    Check(Pos('"email":"steve@example.com"', Json) > 0);
+    Check(Pos('"payload":{', Json) > 0);
+    Check(Pos('"plan":"pro"', Json) > 0);
+    Check(Pos('"contact_id"', Json) = 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TEventResponseTests.ParsesRetrievePayload;
+var
+  Response: TEventResponse;
+begin
+  Response := TEventResponse.CreateFromJson(
+    '{' +
+    '"object":"event",' +
+    '"id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890",' +
+    '"name":"user.created",' +
+    '"schema":{"plan":"string"},' +
+    '"created_at":"2026-10-01 12:00:00.000000+00",' +
+    '"updated_at":"2026-10-01 12:00:00.000000+00"' +
+    '}');
+  try
+    CheckEquals('event', Response.ObjectType);
+    CheckEquals('a1b2c3d4-e5f6-7890-abcd-ef1234567890', Response.Id);
+    CheckEquals('user.created', Response.Name);
+    CheckNotNull(Response.Schema);
+    CheckEquals('string', Response.Schema.GetValue('plan').Value);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TEventListResponseTests.ParsesListPayload;
+var
+  Response: TEventListResponse;
+begin
+  Response := TEventListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[' +
+      '{"id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","name":"user.created",' +
+      '"schema":{"plan":"string"},"created_at":"2026-10-01 12:00:00.000000+00",' +
+      '"updated_at":"2026-10-01 12:00:00.000000+00"},' +
+      '{"id":"b2c3d4e5-f6a7-8901-bcde-f12345678901","name":"user.upgraded",' +
+      '"schema":null,"created_at":"2026-09-15 08:30:00.000000+00",' +
+      '"updated_at":"2026-09-20 14:00:00.000000+00"}' +
+    ']}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(2, Response.Data.Count);
+    CheckEquals('user.created', Response.Data[0].Name);
+    CheckNotNull(Response.Data[0].Schema);
+    CheckEquals('user.upgraded', Response.Data[1].Name);
+    CheckNull(Response.Data[1].Schema);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.EventCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TEventMessage;
+  Response: TEventIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TEventMessage.Create;
+  try
+    Http.PostResponse := '{"object":"event","id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}';
+    Msg.Name := 'user.created';
+
+    Response := Client.EventCreate(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/events', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('a1b2c3d4-e5f6-7890-abcd-ef1234567890', Response.Id);
+      Check(Pos('"name":"user.created"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.EventRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEventResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"event","id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890",' +
+      '"name":"user.created","schema":{"plan":"string"},' +
+      '"created_at":"2026-10-01 12:00:00.000000+00","updated_at":"2026-10-01 12:00:00.000000+00"}';
+
+    Response := Client.EventRetrieve('user.created');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/events/user.created', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('user.created', Response.Name);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.EventListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEventListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.EventList(20, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/events?limit=20&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.EventUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEventIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PatchResponse := '{"object":"event","id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}';
+
+    Response := Client.EventUpdate('user.created', '{"plan":"string","seats":"number"}');
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/events/user.created', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('a1b2c3d4-e5f6-7890-abcd-ef1234567890', Response.Id);
+      Check(Pos('"schema":{', Http.LastBody) > 0);
+      Check(Pos('"seats":"number"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.EventDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEventDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"event","id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","deleted":true}';
+
+    Response := Client.EventDelete('user.created');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/events/user.created', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('a1b2c3d4-e5f6-7890-abcd-ef1234567890', Response.Id);
+      CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.EventSendUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TEventSendMessage;
+  Response: TEventSendResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TEventSendMessage.Create;
+  try
+    Http.PostResponse := '{"object":"event","event":"user.created"}';
+    Msg.Event := 'user.created';
+    Msg.Email := 'steve@example.com';
+    Msg.PayloadJson := '{"plan":"pro"}';
+
+    Response := Client.EventSend(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/events/send', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('user.created', Response.Event);
+      Check(Pos('"event":"user.created"', Http.LastBody) > 0);
+      Check(Pos('"payload":{', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
   end;
 end;
 

@@ -114,6 +114,14 @@ type
     function AutomationRunRetrieve(const AAutomationId, ARunId: string): TAutomationRunResponse;
     function AutomationRunList(const AAutomationId: string; const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TAutomationRunListResponse;
 
+    //Events
+    function EventCreate(AEvent: TEventMessage): TEventIdResponse;
+    function EventRetrieve(const AIdOrName: string): TEventResponse;
+    function EventList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TEventListResponse;
+    function EventUpdate(const AIdOrName, ASchemaJson: string): TEventIdResponse;
+    function EventDelete(const AIdOrName: string): TEventDeleteResponse;
+    function EventSend(AEvent: TEventSendMessage): TEventSendResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -963,6 +971,93 @@ begin
   Result := TAutomationRunListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
 end;
 
+function TResendClient.EventCreate(AEvent: TEventMessage): TEventIdResponse;
+begin
+  Result := TEventIdResponse.CreateFromJson(
+    FHttpClient.Post('/events', FApiKey, AEvent.ToJson));
+end;
+
+function TResendClient.EventRetrieve(const AIdOrName: string): TEventResponse;
+begin
+  Result := TEventResponse.CreateFromJson(
+    FHttpClient.Get('/events/' + AIdOrName, FApiKey));
+end;
+
+function TResendClient.EventList(const ALimit: Integer; const AAfter: string; const ABefore: string): TEventListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/events';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TEventListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.EventUpdate(const AIdOrName, ASchemaJson: string): TEventIdResponse;
+var
+  Body: TJSONObject;
+  Schema: TJSONValue;
+begin
+  Body := TJSONObject.Create;
+  try
+    if ASchemaJson <> '' then
+    begin
+      Schema := TJSONObject.ParseJSONValue(ASchemaJson);
+      if Assigned(Schema) then
+        Body.AddPair('schema', Schema)
+      else
+        Body.AddPair('schema', TJSONNull.Create);
+    end
+    else
+      Body.AddPair('schema', TJSONNull.Create);
+    Result := TEventIdResponse.CreateFromJson(
+      FHttpClient.Patch('/events/' + AIdOrName, FApiKey, Body.ToJSON));
+  finally
+    Body.Free;
+  end;
+end;
+
+function TResendClient.EventDelete(const AIdOrName: string): TEventDeleteResponse;
+begin
+  Result := TEventDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/events/' + AIdOrName, FApiKey));
+end;
+
+function TResendClient.EventSend(AEvent: TEventSendMessage): TEventSendResponse;
+begin
+  Result := TEventSendResponse.CreateFromJson(
+    FHttpClient.Post('/events/send', FApiKey, AEvent.ToJson));
+end;
+
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;
 var
   HTTPClient: THTTPClient;
@@ -976,7 +1071,7 @@ begin
     Response := HTTPClient.Get('https://api.resend.com' + AResource);
     Result := Response.ContentAsString(TEncoding.UTF8);
 
-    if not (Response.StatusCode in [200, 201]) then
+    if (Response.StatusCode div 100) <> 2 then
       raise Exception.CreateFmt('Error retrieving email. Status: %d - Response: %s', [Response.StatusCode, Result]);
   finally
     HTTPClient.Free;
@@ -1001,7 +1096,7 @@ begin
       Response := HTTPClient.Post('https://api.resend.com' + AResource, RequestStream);
       Result := Response.ContentAsString(TEncoding.UTF8);
 
-      if not (Response.StatusCode in [200, 201]) then
+      if (Response.StatusCode div 100) <> 2 then
         raise Exception.CreateFmt('Error sending email. Status: %d - Response: %s', [Response.StatusCode, Result]);
     finally
       RequestStream.Free;
@@ -1029,7 +1124,7 @@ begin
       Response := HTTPClient.Patch('https://api.resend.com' + AResource, RequestStream);
       Result := Response.ContentAsString(TEncoding.UTF8);
 
-      if not (Response.StatusCode in [200, 201]) then
+      if (Response.StatusCode div 100) <> 2 then
         raise Exception.CreateFmt('Error updating email. Status: %d - Response: %s', [Response.StatusCode, Result]);
     finally
       RequestStream.Free;
@@ -1052,7 +1147,7 @@ begin
     Response := HTTPClient.Delete('https://api.resend.com' + AResource);
     Result := Response.ContentAsString(TEncoding.UTF8);
 
-    if not (Response.StatusCode in [200, 201]) then
+    if (Response.StatusCode div 100) <> 2 then
       raise Exception.CreateFmt('Error deleting resource. Status: %d - Response: %s', [Response.StatusCode, Result]);
   finally
     HTTPClient.Free;

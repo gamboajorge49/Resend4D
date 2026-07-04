@@ -822,6 +822,106 @@ type
     class function CreateFromJson(AJson: string): TAutomationRunListResponse;
   end;
 
+  TEventMessage = class
+  private
+    FName: string;
+    FSchemaJson: string;
+  public
+    property Name: string read FName write FName;
+    // Raw JSON object text for the event schema (flat key/type pairs).
+    property SchemaJson: string read FSchemaJson write FSchemaJson;
+
+    function ToJson: string;
+  end;
+
+  TEventSendMessage = class
+  private
+    FEvent: string;
+    FContactId: string;
+    FEmail: string;
+    FPayloadJson: string;
+  public
+    property Event: string read FEvent write FEvent;
+    property ContactId: string read FContactId write FContactId;
+    property Email: string read FEmail write FEmail;
+    // Raw JSON object text for the event payload.
+    property PayloadJson: string read FPayloadJson write FPayloadJson;
+
+    function ToJson: string;
+  end;
+
+  TEventIdResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+
+    class function CreateFromJson(AJson: string): TEventIdResponse;
+  end;
+
+  TEventResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FName: string;
+    FCreatedAt: string;
+    FUpdatedAt: string;
+    FSchema: TJSONObject;
+  public
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Name: string read FName write FName;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property UpdatedAt: string read FUpdatedAt write FUpdatedAt;
+    property Schema: TJSONObject read FSchema;
+
+    class function CreateFromJson(AJson: string): TEventResponse;
+  end;
+
+  TEventDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TEventDeleteResponse;
+  end;
+
+  TEventSendResponse = class
+  private
+    FObjectType: string;
+    FEvent: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Event: string read FEvent write FEvent;
+
+    class function CreateFromJson(AJson: string): TEventSendResponse;
+  end;
+
+  TEventListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TEventResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TEventResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TEventListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -2528,6 +2628,208 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TAutomationRunResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TEventMessage }
+
+function TEventMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+  LSchema: TJSONValue;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FName <> '' then
+      LJson.AddPair('name', FName);
+    if FSchemaJson <> '' then
+    begin
+      LSchema := TJSONObject.ParseJSONValue(FSchemaJson);
+      if Assigned(LSchema) then
+        LJson.AddPair('schema', LSchema);
+    end;
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TEventSendMessage }
+
+function TEventSendMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+  LPayload: TJSONValue;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FEvent <> '' then
+      LJson.AddPair('event', FEvent);
+    if FContactId <> '' then
+      LJson.AddPair('contact_id', FContactId);
+    if FEmail <> '' then
+      LJson.AddPair('email', FEmail);
+    if FPayloadJson <> '' then
+    begin
+      LPayload := TJSONObject.ParseJSONValue(FPayloadJson);
+      if Assigned(LPayload) then
+        LJson.AddPair('payload', LPayload);
+    end;
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TEventIdResponse }
+
+class function TEventIdResponse.CreateFromJson(AJson: string): TEventIdResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TEventIdResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid event response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TEventResponse }
+
+destructor TEventResponse.Destroy;
+begin
+  FreeAndNil(FSchema);
+  inherited;
+end;
+
+class function TEventResponse.CreateFromJson(AJson: string): TEventResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  SchemaValue: TJSONValue;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+begin
+  Result := TEventResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid event response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FName := GetStringField('name');
+    Result.FCreatedAt := GetStringField('created_at');
+    Result.FUpdatedAt := GetStringField('updated_at');
+
+    SchemaValue := JsonObject.GetValue('schema');
+    if SchemaValue is TJSONObject then
+      Result.FSchema := TJSONObject.ParseJSONValue(SchemaValue.ToJSON) as TJSONObject;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TEventDeleteResponse }
+
+class function TEventDeleteResponse.CreateFromJson(AJson: string): TEventDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TEventDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid event delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TEventSendResponse }
+
+class function TEventSendResponse.CreateFromJson(AJson: string): TEventSendResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TEventSendResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid event send response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('event')) then
+      Result.FEvent := JsonObject.GetValue('event').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TEventListResponse }
+
+constructor TEventListResponse.Create;
+begin
+  FData := TObjectList<TEventResponse>.Create(True);
+end;
+
+destructor TEventListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TEventListResponse.CreateFromJson(AJson: string): TEventListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TEventListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid event list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TEventResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;
