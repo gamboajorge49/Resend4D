@@ -523,6 +523,109 @@ type
     class function CreateFromJson(AJson: string): TSegmentListResponse;
   end;
 
+  TTemplateMessage = class
+  private
+    FName: string;
+    FHtml: string;
+    FAlias: string;
+    FFrom: string;
+    FSubject: string;
+    FText: string;
+    FReplyTo: TArray<string>;
+  public
+    property Name: string read FName write FName;
+    property Html: string read FHtml write FHtml;
+    property Alias: string read FAlias write FAlias;
+    property From: string read FFrom write FFrom;
+    property Subject: string read FSubject write FSubject;
+    property Text: string read FText write FText;
+    property ReplyTo: TArray<string> read FReplyTo write FReplyTo;
+
+    function ToJson: string;
+  end;
+
+  TTemplateIdResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+
+    class function CreateFromJson(AJson: string): TTemplateIdResponse;
+  end;
+
+  TTemplateResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FCurrentVersionId: string;
+    FAlias: string;
+    FName: string;
+    FCreatedAt: string;
+    FUpdatedAt: string;
+    FStatus: string;
+    FPublishedAt: string;
+    FFrom: string;
+    FSubject: string;
+    FReplyTo: TArray<string>;
+    FHtml: string;
+    FText: string;
+    FHasUnpublishedVersions: Boolean;
+    FVariables: TObjectList<TJSONObject>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property CurrentVersionId: string read FCurrentVersionId write FCurrentVersionId;
+    property Alias: string read FAlias write FAlias;
+    property Name: string read FName write FName;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property UpdatedAt: string read FUpdatedAt write FUpdatedAt;
+    property Status: string read FStatus write FStatus;
+    property PublishedAt: string read FPublishedAt write FPublishedAt;
+    property From: string read FFrom write FFrom;
+    property Subject: string read FSubject write FSubject;
+    property ReplyTo: TArray<string> read FReplyTo write FReplyTo;
+    property Html: string read FHtml write FHtml;
+    property Text: string read FText write FText;
+    property HasUnpublishedVersions: Boolean read FHasUnpublishedVersions write FHasUnpublishedVersions;
+    property Variables: TObjectList<TJSONObject> read FVariables;
+
+    class function CreateFromJson(AJson: string): TTemplateResponse;
+  end;
+
+  TTemplateDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TTemplateDeleteResponse;
+  end;
+
+  TTemplateListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TTemplateResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TTemplateResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TTemplateListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -1584,6 +1687,211 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TSegmentResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTemplateMessage }
+
+function TTemplateMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+  LJsonReplyTo: TJSONArray;
+  LEmail: string;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FName <> '' then
+      LJson.AddPair('name', FName);
+    if FHtml <> '' then
+      LJson.AddPair('html', FHtml);
+    if FAlias <> '' then
+      LJson.AddPair('alias', FAlias);
+    if FFrom <> '' then
+      LJson.AddPair('from', FFrom);
+    if FSubject <> '' then
+      LJson.AddPair('subject', FSubject);
+    if FText <> '' then
+      LJson.AddPair('text', FText);
+    if Length(FReplyTo) > 0 then
+    begin
+      LJsonReplyTo := TJSONArray.Create;
+      for LEmail in FReplyTo do
+        LJsonReplyTo.Add(LEmail);
+      LJson.AddPair('reply_to', LJsonReplyTo);
+    end;
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TTemplateIdResponse }
+
+class function TTemplateIdResponse.CreateFromJson(AJson: string): TTemplateIdResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TTemplateIdResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid template response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTemplateResponse }
+
+constructor TTemplateResponse.Create;
+begin
+  FVariables := TObjectList<TJSONObject>.Create(True);
+end;
+
+destructor TTemplateResponse.Destroy;
+begin
+  FreeAndNil(FVariables);
+  inherited;
+end;
+
+class function TTemplateResponse.CreateFromJson(AJson: string): TTemplateResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  VariablesValue: TJSONValue;
+  VarItem: TJSONValue;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+
+  function GetStringArrayField(const Name: string): TArray<string>;
+  var
+    ArrayValue: TJSONValue;
+    ArrayItem: TJSONValue;
+    Index: Integer;
+  begin
+    SetLength(Result, 0);
+    ArrayValue := JsonObject.GetValue(Name);
+    if ArrayValue is TJSONArray then
+    begin
+      SetLength(Result, TJSONArray(ArrayValue).Count);
+      Index := 0;
+      for ArrayItem in TJSONArray(ArrayValue) do
+      begin
+        Result[Index] := ArrayItem.Value;
+        Inc(Index);
+      end;
+    end;
+  end;
+begin
+  Result := TTemplateResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid template response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FCurrentVersionId := GetStringField('current_version_id');
+    Result.FAlias := GetStringField('alias');
+    Result.FName := GetStringField('name');
+    Result.FCreatedAt := GetStringField('created_at');
+    Result.FUpdatedAt := GetStringField('updated_at');
+    Result.FStatus := GetStringField('status');
+    Result.FPublishedAt := GetStringField('published_at');
+    Result.FFrom := GetStringField('from');
+    Result.FSubject := GetStringField('subject');
+    Result.FHtml := GetStringField('html');
+    Result.FText := GetStringField('text');
+    Result.FReplyTo := GetStringArrayField('reply_to');
+    if Assigned(JsonObject.GetValue('has_unpublished_versions')) then
+      Result.FHasUnpublishedVersions :=
+        SameText(JsonObject.GetValue('has_unpublished_versions').Value, 'true');
+
+    VariablesValue := JsonObject.GetValue('variables');
+    if VariablesValue is TJSONArray then
+      for VarItem in TJSONArray(VariablesValue) do
+        if VarItem is TJSONObject then
+          Result.FVariables.Add(TJSONObject.ParseJSONValue(VarItem.ToJSON) as TJSONObject);
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTemplateDeleteResponse }
+
+class function TTemplateDeleteResponse.CreateFromJson(AJson: string): TTemplateDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TTemplateDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid template delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTemplateListResponse }
+
+constructor TTemplateListResponse.Create;
+begin
+  FData := TObjectList<TTemplateResponse>.Create(True);
+end;
+
+destructor TTemplateListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TTemplateListResponse.CreateFromJson(AJson: string): TTemplateListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TTemplateListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid template list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TTemplateResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;

@@ -88,6 +88,15 @@ type
     function SegmentDelete(const ASegmentId: string): TSegmentDeleteResponse;
     function SegmentContactList(const ASegmentId: string; const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TContactListResponse;
 
+    //Templates
+    function TemplateCreate(ATemplate: TTemplateMessage): TTemplateIdResponse;
+    function TemplateRetrieve(const AIdOrAlias: string): TTemplateResponse;
+    function TemplateList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TTemplateListResponse;
+    function TemplateUpdate(const AIdOrAlias: string; ATemplate: TTemplateMessage): TTemplateIdResponse;
+    function TemplateDelete(const AIdOrAlias: string): TTemplateDeleteResponse;
+    function TemplateDuplicate(const AIdOrAlias: string): TTemplateIdResponse;
+    function TemplatePublish(const AIdOrAlias: string): TTemplateIdResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -683,6 +692,81 @@ begin
     AddQueryParam('before', ABefore);
 
   Result := TContactListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.TemplateCreate(ATemplate: TTemplateMessage): TTemplateIdResponse;
+begin
+  Result := TTemplateIdResponse.CreateFromJson(
+    FHttpClient.Post('/templates', FApiKey, ATemplate.ToJson));
+end;
+
+function TResendClient.TemplateRetrieve(const AIdOrAlias: string): TTemplateResponse;
+begin
+  Result := TTemplateResponse.CreateFromJson(
+    FHttpClient.Get('/templates/' + AIdOrAlias, FApiKey));
+end;
+
+function TResendClient.TemplateList(const ALimit: Integer; const AAfter: string; const ABefore: string): TTemplateListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/templates';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TTemplateListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.TemplateUpdate(const AIdOrAlias: string; ATemplate: TTemplateMessage): TTemplateIdResponse;
+begin
+  Result := TTemplateIdResponse.CreateFromJson(
+    FHttpClient.Patch('/templates/' + AIdOrAlias, FApiKey, ATemplate.ToJson));
+end;
+
+function TResendClient.TemplateDelete(const AIdOrAlias: string): TTemplateDeleteResponse;
+begin
+  Result := TTemplateDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/templates/' + AIdOrAlias, FApiKey));
+end;
+
+function TResendClient.TemplateDuplicate(const AIdOrAlias: string): TTemplateIdResponse;
+begin
+  Result := TTemplateIdResponse.CreateFromJson(
+    FHttpClient.Post('/templates/' + AIdOrAlias + '/duplicate', FApiKey, '{}'));
+end;
+
+function TResendClient.TemplatePublish(const AIdOrAlias: string): TTemplateIdResponse;
+begin
+  Result := TTemplateIdResponse.CreateFromJson(
+    FHttpClient.Post('/templates/' + AIdOrAlias + '/publish', FApiKey, '{}'));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;

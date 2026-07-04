@@ -123,6 +123,22 @@ type
     procedure ParsesListPayload;
   end;
 
+  TTemplateMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesFields;
+    procedure ToJsonOmitsEmptyFields;
+  end;
+
+  TTemplateResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TTemplateListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -169,6 +185,13 @@ type
     procedure SegmentListBuildsQueryString;
     procedure SegmentDeleteUsesDelete;
     procedure SegmentContactListUsesGet;
+    procedure TemplateCreateUsesPost;
+    procedure TemplateRetrieveUsesGet;
+    procedure TemplateListBuildsQueryString;
+    procedure TemplateUpdateUsesPatch;
+    procedure TemplateDeleteUsesDelete;
+    procedure TemplateDuplicateUsesPost;
+    procedure TemplatePublishUsesPost;
   end;
 
 implementation
@@ -194,6 +217,9 @@ begin
   RegisterTest(TContactListResponseTests.Suite);
   RegisterTest(TSegmentResponseTests.Suite);
   RegisterTest(TSegmentListResponseTests.Suite);
+  RegisterTest(TTemplateMessageTests.Suite);
+  RegisterTest(TTemplateResponseTests.Suite);
+  RegisterTest(TTemplateListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -1958,6 +1984,320 @@ begin
     CheckEquals('steve.wozniak@gmail.com', Response.Data[0].Email);
   finally
     Response.Free;
+  end;
+end;
+
+procedure TTemplateMessageTests.ToJsonIncludesFields;
+var
+  Msg: TTemplateMessage;
+  Json: string;
+begin
+  Msg := TTemplateMessage.Create;
+  try
+    Msg.Name := 'reset-password';
+    Msg.Html := '<h1>Hello!</h1>';
+    Msg.Alias := 'reset-password';
+    Msg.From := 'Acme <onboarding@resend.dev>';
+    Msg.Subject := 'Reset your password';
+    Msg.Text := 'Hello!';
+    Msg.ReplyTo := ['reply@example.com'];
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"name":"reset-password"', Json) > 0);
+    Check(Pos('"html":"<h1>Hello!</h1>"', Json) > 0);
+    Check(Pos('"alias":"reset-password"', Json) > 0);
+    Check(Pos('"from":"Acme <onboarding@resend.dev>"', Json) > 0);
+    Check(Pos('"subject":"Reset your password"', Json) > 0);
+    Check(Pos('"text":"Hello!"', Json) > 0);
+    Check(Pos('"reply_to"', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TTemplateMessageTests.ToJsonOmitsEmptyFields;
+var
+  Msg: TTemplateMessage;
+  Json: string;
+begin
+  Msg := TTemplateMessage.Create;
+  try
+    Msg.Name := 'welcome';
+    Msg.Html := '<p>Hi</p>';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"name":"welcome"', Json) > 0);
+    Check(Pos('"html":"<p>Hi</p>"', Json) > 0);
+    Check(Pos('"alias"', Json) = 0);
+    Check(Pos('"from"', Json) = 0);
+    Check(Pos('"subject"', Json) = 0);
+    Check(Pos('"text"', Json) = 0);
+    Check(Pos('"reply_to"', Json) = 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TTemplateResponseTests.ParsesRetrievePayload;
+var
+  Response: TTemplateResponse;
+begin
+  Response := TTemplateResponse.CreateFromJson(
+    '{' +
+    '"object":"template",' +
+    '"id":"34a080c9-b17d-4187-ad80-5af20266e535",' +
+    '"current_version_id":"b2693018-7abb-4b4b-b4cb-aadf72dc06bd",' +
+    '"alias":"reset-password",' +
+    '"name":"reset-password",' +
+    '"created_at":"2026-10-06 23:47:56.678+00",' +
+    '"updated_at":"2026-10-06 23:47:56.678+00",' +
+    '"status":"published",' +
+    '"published_at":"2026-10-06 23:47:56.678+00",' +
+    '"from":"John Doe <john.doe@example.com>",' +
+    '"subject":"Hello, world!",' +
+    '"reply_to":null,' +
+    '"html":"<h1>Hello, world!</h1>",' +
+    '"text":"Hello, world!",' +
+    '"variables":[{"id":"e169aa45-1ecf-4183-9955-b1499d5701d3","key":"user_name","type":"string","fallback_value":"John Doe"}],' +
+    '"has_unpublished_versions":true' +
+    '}');
+  try
+    CheckEquals('template', Response.ObjectType);
+    CheckEquals('34a080c9-b17d-4187-ad80-5af20266e535', Response.Id);
+    CheckEquals('b2693018-7abb-4b4b-b4cb-aadf72dc06bd', Response.CurrentVersionId);
+    CheckEquals('reset-password', Response.Alias);
+    CheckEquals('reset-password', Response.Name);
+    CheckEquals('published', Response.Status);
+    CheckEquals('John Doe <john.doe@example.com>', Response.From);
+    CheckEquals('Hello, world!', Response.Subject);
+    CheckEquals('<h1>Hello, world!</h1>', Response.Html);
+    CheckEquals(True, Response.HasUnpublishedVersions);
+    CheckEquals(1, Response.Variables.Count);
+    CheckEquals('user_name', Response.Variables[0].GetValue('key').Value);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TTemplateListResponseTests.ParsesListPayload;
+var
+  Response: TTemplateListResponse;
+begin
+  Response := TTemplateListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"data":[' +
+      '{"id":"e169aa45-1ecf-4183-9955-b1499d5701d3","name":"reset-password",' +
+      '"status":"draft","published_at":null,"created_at":"2026-10-06 23:47:56.678+00",' +
+      '"updated_at":"2026-10-06 23:47:56.678+00","alias":"reset-password"},' +
+      '{"id":"b7f9c2e1-1234-4abc-9def-567890abcdef","name":"welcome-message",' +
+      '"status":"published","published_at":"2026-10-06 23:47:56.678+00",' +
+      '"created_at":"2026-10-06 23:47:56.678+00","updated_at":"2026-10-06 23:47:56.678+00",' +
+      '"alias":"welcome-message"}' +
+    '],' +
+    '"has_more":false' +
+    '}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(2, Response.Data.Count);
+    CheckEquals('e169aa45-1ecf-4183-9955-b1499d5701d3', Response.Data[0].Id);
+    CheckEquals('draft', Response.Data[0].Status);
+    CheckEquals('welcome-message', Response.Data[1].Name);
+    CheckEquals('published', Response.Data[1].Status);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.TemplateCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TTemplateMessage;
+  Response: TTemplateIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TTemplateMessage.Create;
+  try
+    Http.PostResponse := '{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794","object":"template"}';
+    Msg.Name := 'reset-password';
+    Msg.Html := '<h1>Hello!</h1>';
+
+    Response := Client.TemplateCreate(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/templates', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('49a3999c-0ce1-4ea6-ab68-afcd6dc2e794', Response.Id);
+      Check(Pos('"name"', Http.LastBody) > 0);
+      Check(Pos('"html"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TemplateRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTemplateResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"template","id":"34a080c9-b17d-4187-ad80-5af20266e535",' +
+      '"alias":"reset-password","name":"reset-password","status":"published",' +
+      '"reply_to":null,"html":"<h1>Hi</h1>","text":"Hi","variables":[]}';
+
+    Response := Client.TemplateRetrieve('34a080c9-b17d-4187-ad80-5af20266e535');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/templates/34a080c9-b17d-4187-ad80-5af20266e535', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('34a080c9-b17d-4187-ad80-5af20266e535', Response.Id);
+      CheckEquals('reset-password', Response.Alias);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TemplateListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTemplateListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","data":[],"has_more":false}';
+
+  Response := Client.TemplateList(2, '34a080c9-b17d-4187-ad80-5af20266e535', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/templates?limit=2&after=34a080c9-b17d-4187-ad80-5af20266e535', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.TemplateUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TTemplateMessage;
+  Response: TTemplateIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TTemplateMessage.Create;
+  try
+    Http.PatchResponse := '{"id":"34a080c9-b17d-4187-ad80-5af20266e535","object":"template"}';
+    Msg.Subject := 'Updated subject';
+
+    Response := Client.TemplateUpdate('34a080c9-b17d-4187-ad80-5af20266e535', Msg);
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/templates/34a080c9-b17d-4187-ad80-5af20266e535', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('34a080c9-b17d-4187-ad80-5af20266e535', Response.Id);
+      Check(Pos('"subject":"Updated subject"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TemplateDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTemplateDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"template","id":"34a080c9-b17d-4187-ad80-5af20266e535","deleted":true}';
+
+    Response := Client.TemplateDelete('34a080c9-b17d-4187-ad80-5af20266e535');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/templates/34a080c9-b17d-4187-ad80-5af20266e535', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('34a080c9-b17d-4187-ad80-5af20266e535', Response.Id);
+      CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TemplateDuplicateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTemplateIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PostResponse := '{"object":"template","id":"e169aa45-1ecf-4183-9955-b1499d5701d3"}';
+
+    Response := Client.TemplateDuplicate('34a080c9-b17d-4187-ad80-5af20266e535');
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/templates/34a080c9-b17d-4187-ad80-5af20266e535/duplicate', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('e169aa45-1ecf-4183-9955-b1499d5701d3', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TemplatePublishUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTemplateIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PostResponse := '{"id":"34a080c9-b17d-4187-ad80-5af20266e535","object":"template"}';
+
+    Response := Client.TemplatePublish('34a080c9-b17d-4187-ad80-5af20266e535');
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/templates/34a080c9-b17d-4187-ad80-5af20266e535/publish', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('34a080c9-b17d-4187-ad80-5af20266e535', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
   end;
 end;
 
