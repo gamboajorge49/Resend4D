@@ -112,6 +112,16 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | `ContactUpdate(idOrEmail, msg)` | `PATCH /contacts/{idOrEmail}` |
 | `ContactDelete(idOrEmail)` | `DELETE /contacts/{idOrEmail}` |
 
+### Segments
+
+| Method | HTTP |
+|---|---|
+| `SegmentCreate(name)` | `POST /segments` |
+| `SegmentRetrieve(id)` | `GET /segments/{id}` |
+| `SegmentList(limit?, after?, before?)` | `GET /segments` |
+| `SegmentDelete(id)` | `DELETE /segments/{id}` |
+| `SegmentContactList(id, limit?, after?, before?)` | `GET /segments/{id}/contacts` |
+
 ## Planned Operations
 
 | Group | Operations |
@@ -120,7 +130,6 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | **Audiences** | Create, Retrieve, List, Delete |
 | **Contacts** | Import, Get Import, List Imports, Get Topics, Update Topics, Add to Segment, List Segments, Delete from Segment |
 | **Contact Properties** | Create, Retrieve, List, Update, Delete |
-| **Segments** | Create, Retrieve, List Contacts, Delete |
 | **Templates** | Create, Retrieve, List, Update, Delete, Duplicate, Publish |
 | **Webhooks** | Create, Retrieve, List, Update, Delete |
 | **Automations** | Create, Retrieve, List, Update, Delete, Stop, Get Run, List Runs |

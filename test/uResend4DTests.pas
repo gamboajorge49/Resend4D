@@ -113,6 +113,16 @@ type
     procedure ParsesListPayload;
   end;
 
+  TSegmentResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TSegmentListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -154,6 +164,11 @@ type
     procedure ContactListBuildsQueryString;
     procedure ContactUpdateUsesPatch;
     procedure ContactDeleteUsesDelete;
+    procedure SegmentCreateUsesPost;
+    procedure SegmentRetrieveUsesGet;
+    procedure SegmentListBuildsQueryString;
+    procedure SegmentDeleteUsesDelete;
+    procedure SegmentContactListUsesGet;
   end;
 
 implementation
@@ -177,6 +192,8 @@ begin
   RegisterTest(TContactMessageTests.Suite);
   RegisterTest(TContactResponseTests.Suite);
   RegisterTest(TContactListResponseTests.Suite);
+  RegisterTest(TSegmentResponseTests.Suite);
+  RegisterTest(TSegmentListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -1767,6 +1784,180 @@ begin
     end;
   finally
     Client.Free;
+  end;
+end;
+
+procedure TSegmentResponseTests.ParsesRetrievePayload;
+var
+  Response: TSegmentResponse;
+begin
+  Response := TSegmentResponse.CreateFromJson(
+    '{' +
+    '"object":"segment",' +
+    '"id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+    '"name":"Registered Users",' +
+    '"created_at":"2026-10-06 22:59:55.977+00"' +
+    '}');
+  try
+    CheckEquals('segment', Response.ObjectType);
+    CheckEquals('78261eea-8f8b-4381-83c6-79fa7120f1cf', Response.Id);
+    CheckEquals('Registered Users', Response.Name);
+    CheckEquals('2026-10-06 22:59:55.977+00', Response.CreatedAt);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TSegmentListResponseTests.ParsesListPayload;
+var
+  Response: TSegmentListResponse;
+begin
+  Response := TSegmentListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[{' +
+      '"id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"name":"Registered Users",' +
+      '"created_at":"2026-10-06 22:59:55.977+00"' +
+    '}]}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('78261eea-8f8b-4381-83c6-79fa7120f1cf', Response.Data[0].Id);
+    CheckEquals('Registered Users', Response.Data[0].Name);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.SegmentCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TSegmentResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PostResponse :=
+      '{"object":"segment","id":"78261eea-8f8b-4381-83c6-79fa7120f1cf","name":"Registered Users"}';
+
+    Response := Client.SegmentCreate('Registered Users');
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/segments', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('78261eea-8f8b-4381-83c6-79fa7120f1cf', Response.Id);
+      CheckEquals('Registered Users', Response.Name);
+      Check(Pos('"name":"Registered Users"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.SegmentRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TSegmentResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"segment","id":"78261eea-8f8b-4381-83c6-79fa7120f1cf",' +
+      '"name":"Registered Users","created_at":"2026-10-06 22:59:55.977+00"}';
+
+    Response := Client.SegmentRetrieve('78261eea-8f8b-4381-83c6-79fa7120f1cf');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/segments/78261eea-8f8b-4381-83c6-79fa7120f1cf', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('78261eea-8f8b-4381-83c6-79fa7120f1cf', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.SegmentListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TSegmentListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.SegmentList(25, '', 'before-id');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/segments?limit=25&before=before-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.SegmentDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TSegmentDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"segment","id":"78261eea-8f8b-4381-83c6-79fa7120f1cf","deleted":true}';
+
+    Response := Client.SegmentDelete('78261eea-8f8b-4381-83c6-79fa7120f1cf');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/segments/78261eea-8f8b-4381-83c6-79fa7120f1cf', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('78261eea-8f8b-4381-83c6-79fa7120f1cf', Response.Id);
+      CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.SegmentContactListUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TContactListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse :=
+    '{"object":"list","has_more":false,"data":[' +
+    '{"id":"e169aa45-1ecf-4183-9955-b1499d5701d3","email":"steve.wozniak@gmail.com",' +
+    '"first_name":"Steve","last_name":"Wozniak",' +
+    '"created_at":"2026-10-06 23:47:56.678+00","unsubscribed":false}]}';
+
+  Response := Client.SegmentContactList('78261eea-8f8b-4381-83c6-79fa7120f1cf', 10, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/segments/78261eea-8f8b-4381-83c6-79fa7120f1cf/contacts?limit=10&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('steve.wozniak@gmail.com', Response.Data[0].Email);
+  finally
+    Response.Free;
   end;
 end;
 

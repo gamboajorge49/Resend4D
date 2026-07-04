@@ -479,6 +479,50 @@ type
     class function CreateFromJson(AJson: string): TContactListResponse;
   end;
 
+  TSegmentResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FName: string;
+    FCreatedAt: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Name: string read FName write FName;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+
+    class function CreateFromJson(AJson: string): TSegmentResponse;
+  end;
+
+  TSegmentDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TSegmentDeleteResponse;
+  end;
+
+  TSegmentListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TSegmentResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TSegmentResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TSegmentListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -1444,6 +1488,102 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TContactResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TSegmentResponse }
+
+class function TSegmentResponse.CreateFromJson(AJson: string): TSegmentResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+begin
+  Result := TSegmentResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid segment response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FName := GetStringField('name');
+    Result.FCreatedAt := GetStringField('created_at');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TSegmentDeleteResponse }
+
+class function TSegmentDeleteResponse.CreateFromJson(AJson: string): TSegmentDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TSegmentDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid segment delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TSegmentListResponse }
+
+constructor TSegmentListResponse.Create;
+begin
+  FData := TObjectList<TSegmentResponse>.Create(True);
+end;
+
+destructor TSegmentListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TSegmentListResponse.CreateFromJson(AJson: string): TSegmentListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TSegmentListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid segment list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TSegmentResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;

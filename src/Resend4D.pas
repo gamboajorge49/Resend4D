@@ -81,6 +81,13 @@ type
     function ContactUpdate(const AIdOrEmail: string; AContact: TContactMessage): TContactIdResponse;
     function ContactDelete(const AIdOrEmail: string): TContactDeleteResponse;
 
+    //Segments
+    function SegmentCreate(const AName: string): TSegmentResponse;
+    function SegmentRetrieve(const ASegmentId: string): TSegmentResponse;
+    function SegmentList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TSegmentListResponse;
+    function SegmentDelete(const ASegmentId: string): TSegmentDeleteResponse;
+    function SegmentContactList(const ASegmentId: string; const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TContactListResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -572,6 +579,110 @@ function TResendClient.ContactDelete(const AIdOrEmail: string): TContactDeleteRe
 begin
   Result := TContactDeleteResponse.CreateFromJson(
     FHttpClient.Delete('/contacts/' + AIdOrEmail, FApiKey));
+end;
+
+function TResendClient.SegmentCreate(const AName: string): TSegmentResponse;
+var
+  Body: TJSONObject;
+begin
+  Body := TJSONObject.Create;
+  try
+    Body.AddPair('name', AName);
+    Result := TSegmentResponse.CreateFromJson(
+      FHttpClient.Post('/segments', FApiKey, Body.ToJSON));
+  finally
+    Body.Free;
+  end;
+end;
+
+function TResendClient.SegmentRetrieve(const ASegmentId: string): TSegmentResponse;
+begin
+  Result := TSegmentResponse.CreateFromJson(
+    FHttpClient.Get('/segments/' + ASegmentId, FApiKey));
+end;
+
+function TResendClient.SegmentList(const ALimit: Integer; const AAfter: string; const ABefore: string): TSegmentListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/segments';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TSegmentListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.SegmentDelete(const ASegmentId: string): TSegmentDeleteResponse;
+begin
+  Result := TSegmentDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/segments/' + ASegmentId, FApiKey));
+end;
+
+function TResendClient.SegmentContactList(const ASegmentId: string; const ALimit: Integer; const AAfter: string; const ABefore: string): TContactListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/segments/' + ASegmentId + '/contacts';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TContactListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;
