@@ -168,6 +168,16 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | `EventDelete(idOrName)` | `DELETE /events/{idOrName}` |
 | `EventSend(msg)` | `POST /events/send` |
 
+### Topics
+
+| Method | HTTP |
+|---|---|
+| `TopicCreate(msg)` | `POST /topics` |
+| `TopicRetrieve(id)` | `GET /topics/{id}` |
+| `TopicList(limit?, after?, before?)` | `GET /topics` |
+| `TopicUpdate(id, msg)` | `PATCH /topics/{id}` |
+| `TopicDelete(id)` | `DELETE /topics/{id}` |
+
 ## Planned Operations
 
 | Group | Operations |
@@ -176,7 +186,6 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | **Audiences** | Create, Retrieve, List, Delete |
 | **Contacts** | Import, Get Import, List Imports, Get Topics, Update Topics, Add to Segment, List Segments, Delete from Segment |
 | **Contact Properties** | Create, Retrieve, List, Update, Delete |
-| **Topics** | Create, Retrieve, List, Update, Delete |
 
 ## Ownership Rules
 

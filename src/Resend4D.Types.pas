@@ -922,6 +922,82 @@ type
     class function CreateFromJson(AJson: string): TEventListResponse;
   end;
 
+  TTopicMessage = class
+  private
+    FName: string;
+    FDescription: string;
+    FDefaultSubscription: string;
+    FVisibility: string;
+  public
+    property Name: string read FName write FName;
+    property Description: string read FDescription write FDescription;
+    property DefaultSubscription: string read FDefaultSubscription write FDefaultSubscription;
+    property Visibility: string read FVisibility write FVisibility;
+
+    function ToJson: string;
+  end;
+
+  TTopicIdResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+
+    class function CreateFromJson(AJson: string): TTopicIdResponse;
+  end;
+
+  TTopicResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FName: string;
+    FDescription: string;
+    FDefaultSubscription: string;
+    FVisibility: string;
+    FCreatedAt: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Name: string read FName write FName;
+    property Description: string read FDescription write FDescription;
+    property DefaultSubscription: string read FDefaultSubscription write FDefaultSubscription;
+    property Visibility: string read FVisibility write FVisibility;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+
+    class function CreateFromJson(AJson: string): TTopicResponse;
+  end;
+
+  TTopicDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TTopicDeleteResponse;
+  end;
+
+  TTopicListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TTopicResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TTopicResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TTopicListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -2830,6 +2906,149 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TEventResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTopicMessage }
+
+function TTopicMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FName <> '' then
+      LJson.AddPair('name', FName);
+    if FDescription <> '' then
+      LJson.AddPair('description', FDescription);
+    if FDefaultSubscription <> '' then
+      LJson.AddPair('default_subscription', FDefaultSubscription);
+    if FVisibility <> '' then
+      LJson.AddPair('visibility', FVisibility);
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TTopicIdResponse }
+
+class function TTopicIdResponse.CreateFromJson(AJson: string): TTopicIdResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TTopicIdResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid topic response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTopicResponse }
+
+class function TTopicResponse.CreateFromJson(AJson: string): TTopicResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+begin
+  Result := TTopicResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid topic response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FName := GetStringField('name');
+    Result.FDescription := GetStringField('description');
+    Result.FDefaultSubscription := GetStringField('default_subscription');
+    Result.FVisibility := GetStringField('visibility');
+    Result.FCreatedAt := GetStringField('created_at');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTopicDeleteResponse }
+
+class function TTopicDeleteResponse.CreateFromJson(AJson: string): TTopicDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TTopicDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid topic delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TTopicListResponse }
+
+constructor TTopicListResponse.Create;
+begin
+  FData := TObjectList<TTopicResponse>.Create(True);
+end;
+
+destructor TTopicListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TTopicListResponse.CreateFromJson(AJson: string): TTopicListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TTopicListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid topic list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TTopicResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;

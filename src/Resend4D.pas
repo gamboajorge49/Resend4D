@@ -122,6 +122,13 @@ type
     function EventDelete(const AIdOrName: string): TEventDeleteResponse;
     function EventSend(AEvent: TEventSendMessage): TEventSendResponse;
 
+    //Topics
+    function TopicCreate(ATopic: TTopicMessage): TTopicIdResponse;
+    function TopicRetrieve(const ATopicId: string): TTopicResponse;
+    function TopicList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TTopicListResponse;
+    function TopicUpdate(const ATopicId: string; ATopic: TTopicMessage): TTopicIdResponse;
+    function TopicDelete(const ATopicId: string): TTopicDeleteResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -1056,6 +1063,69 @@ function TResendClient.EventSend(AEvent: TEventSendMessage): TEventSendResponse;
 begin
   Result := TEventSendResponse.CreateFromJson(
     FHttpClient.Post('/events/send', FApiKey, AEvent.ToJson));
+end;
+
+function TResendClient.TopicCreate(ATopic: TTopicMessage): TTopicIdResponse;
+begin
+  Result := TTopicIdResponse.CreateFromJson(
+    FHttpClient.Post('/topics', FApiKey, ATopic.ToJson));
+end;
+
+function TResendClient.TopicRetrieve(const ATopicId: string): TTopicResponse;
+begin
+  Result := TTopicResponse.CreateFromJson(
+    FHttpClient.Get('/topics/' + ATopicId, FApiKey));
+end;
+
+function TResendClient.TopicList(const ALimit: Integer; const AAfter: string; const ABefore: string): TTopicListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/topics';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TTopicListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.TopicUpdate(const ATopicId: string; ATopic: TTopicMessage): TTopicIdResponse;
+begin
+  Result := TTopicIdResponse.CreateFromJson(
+    FHttpClient.Patch('/topics/' + ATopicId, FApiKey, ATopic.ToJson));
+end;
+
+function TResendClient.TopicDelete(const ATopicId: string): TTopicDeleteResponse;
+begin
+  Result := TTopicDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/topics/' + ATopicId, FApiKey));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;

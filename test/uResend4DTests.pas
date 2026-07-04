@@ -191,6 +191,21 @@ type
     procedure ParsesListPayload;
   end;
 
+  TTopicMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesFields;
+  end;
+
+  TTopicResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TTopicListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -263,6 +278,11 @@ type
     procedure EventUpdateUsesPatch;
     procedure EventDeleteUsesDelete;
     procedure EventSendUsesPost;
+    procedure TopicCreateUsesPost;
+    procedure TopicRetrieveUsesGet;
+    procedure TopicListBuildsQueryString;
+    procedure TopicUpdateUsesPatch;
+    procedure TopicDeleteUsesDelete;
   end;
 
 implementation
@@ -301,6 +321,9 @@ begin
   RegisterTest(TEventSendMessageTests.Suite);
   RegisterTest(TEventResponseTests.Suite);
   RegisterTest(TEventListResponseTests.Suite);
+  RegisterTest(TTopicMessageTests.Suite);
+  RegisterTest(TTopicResponseTests.Suite);
+  RegisterTest(TTopicListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -3196,6 +3219,226 @@ begin
     end;
   finally
     Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TTopicMessageTests.ToJsonIncludesFields;
+var
+  Msg: TTopicMessage;
+  Json: string;
+begin
+  Msg := TTopicMessage.Create;
+  try
+    Msg.Name := 'Weekly Newsletter';
+    Msg.Description := 'Weekly newsletter for our subscribers';
+    Msg.DefaultSubscription := 'opt_in';
+    Msg.Visibility := 'public';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"name":"Weekly Newsletter"', Json) > 0);
+    Check(Pos('"description":"Weekly newsletter for our subscribers"', Json) > 0);
+    Check(Pos('"default_subscription":"opt_in"', Json) > 0);
+    Check(Pos('"visibility":"public"', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TTopicResponseTests.ParsesRetrievePayload;
+var
+  Response: TTopicResponse;
+begin
+  Response := TTopicResponse.CreateFromJson(
+    '{' +
+    '"object":"topic",' +
+    '"id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e",' +
+    '"name":"Weekly Newsletter",' +
+    '"description":"Weekly newsletter for our subscribers",' +
+    '"default_subscription":"opt_in",' +
+    '"visibility":"public",' +
+    '"created_at":"2026-04-08 00:11:13.110779+00"' +
+    '}');
+  try
+    CheckEquals('topic', Response.ObjectType);
+    CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
+    CheckEquals('Weekly Newsletter', Response.Name);
+    CheckEquals('Weekly newsletter for our subscribers', Response.Description);
+    CheckEquals('opt_in', Response.DefaultSubscription);
+    CheckEquals('public', Response.Visibility);
+    CheckEquals('2026-04-08 00:11:13.110779+00', Response.CreatedAt);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TTopicListResponseTests.ParsesListPayload;
+var
+  Response: TTopicListResponse;
+begin
+  Response := TTopicListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[{' +
+      '"id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e",' +
+      '"name":"Weekly Newsletter",' +
+      '"description":"Weekly newsletter for our subscribers",' +
+      '"default_subscription":"opt_in",' +
+      '"visibility":"public",' +
+      '"created_at":"2026-04-08 00:11:13.110779+00"' +
+    '}]}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(1, Response.Data.Count);
+    CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Data[0].Id);
+    CheckEquals('Weekly Newsletter', Response.Data[0].Name);
+    CheckEquals('opt_in', Response.Data[0].DefaultSubscription);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.TopicCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TTopicMessage;
+  Response: TTopicIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TTopicMessage.Create;
+  try
+    Http.PostResponse := '{"object":"topic","id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e"}';
+    Msg.Name := 'Weekly Newsletter';
+    Msg.DefaultSubscription := 'opt_in';
+
+    Response := Client.TopicCreate(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/topics', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
+      Check(Pos('"name":"Weekly Newsletter"', Http.LastBody) > 0);
+      Check(Pos('"default_subscription":"opt_in"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TopicRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTopicResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"topic","id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e",' +
+      '"name":"Weekly Newsletter","description":"Weekly newsletter for our subscribers",' +
+      '"default_subscription":"opt_in","visibility":"public",' +
+      '"created_at":"2026-04-08 00:11:13.110779+00"}';
+
+    Response := Client.TopicRetrieve('b6d24b8e-af0b-4c3c-be0c-359bbd97381e');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/topics/b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
+      CheckEquals('Weekly Newsletter', Response.Name);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TopicListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTopicListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.TopicList(10, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/topics?limit=10&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.TopicUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TTopicMessage;
+  Response: TTopicIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TTopicMessage.Create;
+  try
+    Http.PatchResponse := '{"object":"topic","id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e"}';
+    Msg.Description := 'Updated description';
+    Msg.Visibility := 'private';
+
+    Response := Client.TopicUpdate('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Msg);
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/topics/b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
+      Check(Pos('"description":"Updated description"', Http.LastBody) > 0);
+      Check(Pos('"visibility":"private"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.TopicDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TTopicDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"topic","id":"b6d24b8e-af0b-4c3c-be0c-359bbd97381e","deleted":true}';
+
+    Response := Client.TopicDelete('b6d24b8e-af0b-4c3c-be0c-359bbd97381e');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/topics/b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
+      CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
     Client.Free;
   end;
 end;
