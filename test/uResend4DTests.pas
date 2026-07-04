@@ -209,11 +209,15 @@ type
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
+    FLastRequestBody: string;
+    FLastRequestSender: TObject;
     procedure ResetEventLog;
     procedure BeforeSendMail(Sender: TObject; AEmailMessage: TEmailMessage);
     procedure AfterSendMail(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse);
     procedure BeforeSendMailBatch(Sender: TObject; AEmailMessage: TEmailMessage);
     procedure AfterSendMailBatch(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse);
+    procedure BeforeRequest(Sender: TObject; const AMethod, AResource, ARequestBody: string);
+    procedure AfterRequest(Sender: TObject; const AMethod, AResource, ARequestBody, AResponseBody: string);
   published
     procedure EmailSendUsesPostAndParsesId;
     procedure BatchEmailSendParsesReturnedIds;
@@ -283,6 +287,9 @@ type
     procedure TopicListBuildsQueryString;
     procedure TopicUpdateUsesPatch;
     procedure TopicDeleteUsesDelete;
+    procedure RequestEventsFireAroundGet;
+    procedure RequestEventsFireAroundPostWithBody;
+    procedure RequestEventsUseClientAsSender;
   end;
 
 implementation
@@ -392,6 +399,23 @@ begin
   if FEventLog <> '' then
     FEventLog := FEventLog + '|';
   FEventLog := FEventLog + 'after:' + AEmailMessage.Subject + ':' + AEmailResponse.Id;
+end;
+
+procedure TResendClientTests.BeforeRequest(Sender: TObject; const AMethod, AResource, ARequestBody: string);
+begin
+  if FEventLog <> '' then
+    FEventLog := FEventLog + '|';
+  FEventLog := FEventLog + 'before:' + AMethod + ':' + AResource;
+  FLastRequestBody := ARequestBody;
+  FLastRequestSender := Sender;
+end;
+
+procedure TResendClientTests.AfterRequest(Sender: TObject; const AMethod, AResource, ARequestBody, AResponseBody: string);
+begin
+  if FEventLog <> '' then
+    FEventLog := FEventLog + '|';
+  FEventLog := FEventLog + 'after:' + AMethod + ':' + AResource;
+  FLastRequestSender := Sender;
 end;
 
 procedure TEmailMessageTests.ToJsonIncludesExpectedFields;
@@ -3435,6 +3459,92 @@ begin
       CheckEquals('re_test', Http.LastApiKey);
       CheckEquals('b6d24b8e-af0b-4c3c-be0c-359bbd97381e', Response.Id);
       CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.RequestEventsFireAroundGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    ResetEventLog;
+    Http.GetResponse := '{"id":"e169aa45-1ecf-4183-9955-b1499d5701d3"}';
+    Client.OnBeforeRequest := BeforeRequest;
+    Client.OnAfterRequest := AfterRequest;
+
+    Response := Client.EmailRetrieve('e169aa45-1ecf-4183-9955-b1499d5701d3');
+    try
+      CheckEquals(
+        'before:GET:/emails/e169aa45-1ecf-4183-9955-b1499d5701d3|' +
+        'after:GET:/emails/e169aa45-1ecf-4183-9955-b1499d5701d3',
+        FEventLog);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.RequestEventsFireAroundPostWithBody;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Message: TEmailMessage;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Message := TEmailMessage.Create;
+  try
+    ResetEventLog;
+    Http.PostResponse := '{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}';
+    Message.From := 'Acme <onboarding@resend.dev>';
+    Message.&To := ['user@example.com'];
+    Message.Subject := 'Hello';
+    Message.HtmlBody := '<strong>Hello</strong>';
+
+    Client.OnBeforeRequest := BeforeRequest;
+    Client.OnAfterRequest := AfterRequest;
+
+    Response := Client.EmailSend(Message);
+    try
+      CheckEquals('before:POST:/emails|after:POST:/emails', FEventLog);
+      Check(Pos('"subject":"Hello"', FLastRequestBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Message.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.RequestEventsUseClientAsSender;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TEmailResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse := '{"id":"e169aa45-1ecf-4183-9955-b1499d5701d3"}';
+    Client.OnBeforeRequest := BeforeRequest;
+    Client.OnAfterRequest := AfterRequest;
+
+    Response := Client.EmailRetrieve('e169aa45-1ecf-4183-9955-b1499d5701d3');
+    try
+      Check(FLastRequestSender = Client);
     finally
       Response.Free;
     end;

@@ -46,7 +46,9 @@ Callers are responsible for freeing all returned objects:
 
 ### Events
 
-`TResendClient` exposes four `of object` events fired around single and batch sends: `OnBeforeSendMail`, `OnAfterSendMail`, `OnBeforeSendMailBatch`, `OnAfterSendMailBatch`. Batch before-events fire during JSON construction (before the HTTP call); after-events fire once per response, after the batch response is parsed.
+`TResendClient` exposes four email-specific `of object` events fired around single and batch sends: `OnBeforeSendMail`, `OnAfterSendMail`, `OnBeforeSendMailBatch`, `OnAfterSendMailBatch`. Batch before-events fire during JSON construction (before the HTTP call); after-events fire once per response, after the batch response is parsed.
+
+It also exposes two generic, transport-level events fired around every HTTP call made by any client method: `OnBeforeRequest(Sender, AMethod, AResource, ARequestBody)` and `OnAfterRequest(Sender, AMethod, AResource, ARequestBody, AResponseBody)`. These are implemented via `TResendHttpClientInterceptor`, an internal `IResendHttpClient` decorator that `TResendClient` wraps around whichever HTTP client it's given (real or injected mock), so new API methods get the hooks for free without needing to fire them manually. `OnAfterRequest` only fires on success — `Get`/`Post`/`Patch`/`Delete` raise an exception on a non-2xx response, which skips it.
 
 ### JSON parsing
 

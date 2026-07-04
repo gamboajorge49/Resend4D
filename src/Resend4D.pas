@@ -20,6 +20,10 @@ type
 
   TResendClientSendMailAfterEvent = procedure(Sender: TObject; AEmailMessage: TEmailMessage; AEmailResponse: TEmailResponse) of object;
 
+  TResendClientRequestEvent = procedure(Sender: TObject; const AMethod, AResource, ARequestBody: string) of object;
+
+  TResendClientResponseEvent = procedure(Sender: TObject; const AMethod, AResource, ARequestBody, AResponseBody: string) of object;
+
   TResendHttpClient = class(TInterfacedObject, IResendHttpClient)
   public
     function Get(const AResource, AApiKey: string): string;
@@ -28,16 +32,44 @@ type
     function Delete(const AResource, AApiKey: string): string;
   end;
 
+  // Wraps any IResendHttpClient and fires OnBeforeRequest/OnAfterRequest around
+  // every call, so TResendClient gets request-level hooks without each of its
+  // ~50 API methods having to invoke them individually.
+  TResendHttpClientInterceptor = class(TInterfacedObject, IResendHttpClient)
+  private
+    FInner: IResendHttpClient;
+    FOwner: TObject;
+    FOnBeforeRequest: TResendClientRequestEvent;
+    FOnAfterRequest: TResendClientResponseEvent;
+    procedure DoBeforeRequest(const AMethod, AResource, ARequestBody: string);
+    procedure DoAfterRequest(const AMethod, AResource, ARequestBody, AResponseBody: string);
+  public
+    constructor Create(const AInner: IResendHttpClient; const AOwner: TObject);
+
+    function Get(const AResource, AApiKey: string): string;
+    function Post(const AResource, AApiKey, AJsonBody: string): string;
+    function Patch(const AResource, AApiKey, AJsonBody: string): string;
+    function Delete(const AResource, AApiKey: string): string;
+
+    property OnBeforeRequest: TResendClientRequestEvent read FOnBeforeRequest write FOnBeforeRequest;
+    property OnAfterRequest: TResendClientResponseEvent read FOnAfterRequest write FOnAfterRequest;
+  end;
+
   TResendClient = class
   private
     FApiKey: string;
     FHttpClient: IResendHttpClient;
+    FInterceptor: TResendHttpClientInterceptor;
     FOnBeforeSendMail: TResendClientSendMailEvent;
     FOnAfterSendMail: TResendClientSendMailAfterEvent;
     FOnBeforeSendMailBatch: TResendClientSendMailEvent;
     FOnAfterSendMailBatch: TResendClientSendMailAfterEvent;
     procedure DoBeforeSendMail(const AEmailMessage: TEmailMessage);
     procedure DoAfterSendMail(const AEmailMessage: TEmailMessage; const AEmailResponse: TEmailResponse);
+    function GetOnBeforeRequest: TResendClientRequestEvent;
+    procedure SetOnBeforeRequest(const Value: TResendClientRequestEvent);
+    function GetOnAfterRequest: TResendClientResponseEvent;
+    procedure SetOnAfterRequest(const Value: TResendClientResponseEvent);
   public
     constructor Create(const ApiKey: string; const HttpClient: IResendHttpClient = nil);
 
@@ -133,19 +165,95 @@ type
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
     property OnAfterSendMailBatch: TResendClientSendMailAfterEvent read FOnAfterSendMailBatch write FOnAfterSendMailBatch;
+    property OnBeforeRequest: TResendClientRequestEvent read GetOnBeforeRequest write SetOnBeforeRequest;
+    property OnAfterRequest: TResendClientResponseEvent read GetOnAfterRequest write SetOnAfterRequest;
   end;
 
 implementation
 
+{ TResendHttpClientInterceptor }
+
+constructor TResendHttpClientInterceptor.Create(const AInner: IResendHttpClient; const AOwner: TObject);
+begin
+  inherited Create;
+  FInner := AInner;
+  FOwner := AOwner;
+end;
+
+procedure TResendHttpClientInterceptor.DoBeforeRequest(const AMethod, AResource, ARequestBody: string);
+begin
+  if Assigned(FOnBeforeRequest) then
+    FOnBeforeRequest(FOwner, AMethod, AResource, ARequestBody);
+end;
+
+procedure TResendHttpClientInterceptor.DoAfterRequest(const AMethod, AResource, ARequestBody, AResponseBody: string);
+begin
+  if Assigned(FOnAfterRequest) then
+    FOnAfterRequest(FOwner, AMethod, AResource, ARequestBody, AResponseBody);
+end;
+
+function TResendHttpClientInterceptor.Get(const AResource, AApiKey: string): string;
+begin
+  DoBeforeRequest('GET', AResource, '');
+  Result := FInner.Get(AResource, AApiKey);
+  DoAfterRequest('GET', AResource, '', Result);
+end;
+
+function TResendHttpClientInterceptor.Post(const AResource, AApiKey, AJsonBody: string): string;
+begin
+  DoBeforeRequest('POST', AResource, AJsonBody);
+  Result := FInner.Post(AResource, AApiKey, AJsonBody);
+  DoAfterRequest('POST', AResource, AJsonBody, Result);
+end;
+
+function TResendHttpClientInterceptor.Patch(const AResource, AApiKey, AJsonBody: string): string;
+begin
+  DoBeforeRequest('PATCH', AResource, AJsonBody);
+  Result := FInner.Patch(AResource, AApiKey, AJsonBody);
+  DoAfterRequest('PATCH', AResource, AJsonBody, Result);
+end;
+
+function TResendHttpClientInterceptor.Delete(const AResource, AApiKey: string): string;
+begin
+  DoBeforeRequest('DELETE', AResource, '');
+  Result := FInner.Delete(AResource, AApiKey);
+  DoAfterRequest('DELETE', AResource, '', Result);
+end;
+
 { TResendClient }
 
 constructor TResendClient.Create(const ApiKey: string; const HttpClient: IResendHttpClient);
+var
+  LInnerHttpClient: IResendHttpClient;
 begin
   FApiKey := ApiKey;
   if Assigned(HttpClient) then
-    FHttpClient := HttpClient
+    LInnerHttpClient := HttpClient
   else
-    FHttpClient := TResendHttpClient.Create;
+    LInnerHttpClient := TResendHttpClient.Create;
+
+  FInterceptor := TResendHttpClientInterceptor.Create(LInnerHttpClient, Self);
+  FHttpClient := FInterceptor;
+end;
+
+function TResendClient.GetOnBeforeRequest: TResendClientRequestEvent;
+begin
+  Result := FInterceptor.OnBeforeRequest;
+end;
+
+procedure TResendClient.SetOnBeforeRequest(const Value: TResendClientRequestEvent);
+begin
+  FInterceptor.OnBeforeRequest := Value;
+end;
+
+function TResendClient.GetOnAfterRequest: TResendClientResponseEvent;
+begin
+  Result := FInterceptor.OnAfterRequest;
+end;
+
+procedure TResendClient.SetOnAfterRequest(const Value: TResendClientResponseEvent);
+begin
+  FInterceptor.OnAfterRequest := Value;
 end;
 
 function TResendClient.EmailRetrieve(const AEmailId: string): TEmailResponse;
