@@ -139,6 +139,22 @@ type
     procedure ParsesListPayload;
   end;
 
+  TWebhookMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesFields;
+    procedure ToJsonOmitsEmptyFields;
+  end;
+
+  TWebhookResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TWebhookListResponseTests = class(TTestCase)
+  published
+    procedure ParsesListPayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -192,6 +208,11 @@ type
     procedure TemplateDeleteUsesDelete;
     procedure TemplateDuplicateUsesPost;
     procedure TemplatePublishUsesPost;
+    procedure WebhookCreateUsesPost;
+    procedure WebhookRetrieveUsesGet;
+    procedure WebhookListBuildsQueryString;
+    procedure WebhookUpdateUsesPatch;
+    procedure WebhookDeleteUsesDelete;
   end;
 
 implementation
@@ -220,6 +241,9 @@ begin
   RegisterTest(TTemplateMessageTests.Suite);
   RegisterTest(TTemplateResponseTests.Suite);
   RegisterTest(TTemplateListResponseTests.Suite);
+  RegisterTest(TWebhookMessageTests.Suite);
+  RegisterTest(TWebhookResponseTests.Suite);
+  RegisterTest(TWebhookListResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -2293,6 +2317,243 @@ begin
       CheckEquals('/templates/34a080c9-b17d-4187-ad80-5af20266e535/publish', Http.LastResource);
       CheckEquals('re_test', Http.LastApiKey);
       CheckEquals('34a080c9-b17d-4187-ad80-5af20266e535', Response.Id);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TWebhookMessageTests.ToJsonIncludesFields;
+var
+  Msg: TWebhookMessage;
+  Json: string;
+begin
+  Msg := TWebhookMessage.Create;
+  try
+    Msg.Endpoint := 'https://example.com/handler';
+    Msg.Events := ['email.sent', 'email.delivered'];
+    Msg.Status := 'enabled';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"endpoint":"https://example.com/handler"', Json) > 0);
+    Check(Pos('"events":["email.sent","email.delivered"]', Json) > 0);
+    Check(Pos('"status":"enabled"', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TWebhookMessageTests.ToJsonOmitsEmptyFields;
+var
+  Msg: TWebhookMessage;
+  Json: string;
+begin
+  Msg := TWebhookMessage.Create;
+  try
+    Msg.Endpoint := 'https://example.com/handler';
+    Msg.Events := ['email.sent'];
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"endpoint"', Json) > 0);
+    Check(Pos('"events"', Json) > 0);
+    Check(Pos('"status"', Json) = 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TWebhookResponseTests.ParsesRetrievePayload;
+var
+  Response: TWebhookResponse;
+begin
+  Response := TWebhookResponse.CreateFromJson(
+    '{' +
+    '"object":"webhook",' +
+    '"id":"4dd369bc-aa82-4ff3-97de-514ae3000ee0",' +
+    '"created_at":"2026-08-22 15:28:00.000+00",' +
+    '"status":"enabled",' +
+    '"endpoint":"https://example.com/handler",' +
+    '"events":["email.sent"],' +
+    '"signing_secret":"whsec_xxxxxxxxxx"' +
+    '}');
+  try
+    CheckEquals('webhook', Response.ObjectType);
+    CheckEquals('4dd369bc-aa82-4ff3-97de-514ae3000ee0', Response.Id);
+    CheckEquals('enabled', Response.Status);
+    CheckEquals('https://example.com/handler', Response.Endpoint);
+    CheckEquals('whsec_xxxxxxxxxx', Response.SigningSecret);
+    CheckEquals(1, Length(Response.Events));
+    CheckEquals('email.sent', Response.Events[0]);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TWebhookListResponseTests.ParsesListPayload;
+var
+  Response: TWebhookListResponse;
+begin
+  Response := TWebhookListResponse.CreateFromJson(
+    '{' +
+    '"object":"list",' +
+    '"has_more":false,' +
+    '"data":[' +
+      '{"id":"7ab123cd-ef45-6789-abcd-ef0123456789","created_at":"2026-09-10 10:15:30.000+00",' +
+      '"status":"disabled","endpoint":"https://first-webhook.example.com/handler","events":["email.sent"]},' +
+      '{"id":"4dd369bc-aa82-4ff3-97de-514ae3000ee0","created_at":"2026-08-22 15:28:00.000+00",' +
+      '"status":"enabled","endpoint":"https://second-webhook.example.com/receive","events":["email.received"]}' +
+    ']}');
+  try
+    CheckEquals('list', Response.ObjectType);
+    CheckEquals(False, Response.HasMore);
+    CheckEquals(2, Response.Data.Count);
+    CheckEquals('7ab123cd-ef45-6789-abcd-ef0123456789', Response.Data[0].Id);
+    CheckEquals('disabled', Response.Data[0].Status);
+    CheckEquals('enabled', Response.Data[1].Status);
+    CheckEquals('email.received', Response.Data[1].Events[0]);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.WebhookCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TWebhookMessage;
+  Response: TWebhookResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TWebhookMessage.Create;
+  try
+    Http.PostResponse :=
+      '{"object":"webhook","id":"4dd369bc-aa82-4ff3-97de-514ae3000ee0","signing_secret":"whsec_xxxxxxxxxx"}';
+    Msg.Endpoint := 'https://example.com/handler';
+    Msg.Events := ['email.sent'];
+
+    Response := Client.WebhookCreate(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/webhooks', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('4dd369bc-aa82-4ff3-97de-514ae3000ee0', Response.Id);
+      CheckEquals('whsec_xxxxxxxxxx', Response.SigningSecret);
+      Check(Pos('"endpoint"', Http.LastBody) > 0);
+      Check(Pos('"events"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.WebhookRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TWebhookResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"webhook","id":"4dd369bc-aa82-4ff3-97de-514ae3000ee0",' +
+      '"created_at":"2026-08-22 15:28:00.000+00","status":"enabled",' +
+      '"endpoint":"https://example.com/handler","events":["email.sent"],' +
+      '"signing_secret":"whsec_xxxxxxxxxx"}';
+
+    Response := Client.WebhookRetrieve('4dd369bc-aa82-4ff3-97de-514ae3000ee0');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/webhooks/4dd369bc-aa82-4ff3-97de-514ae3000ee0', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('4dd369bc-aa82-4ff3-97de-514ae3000ee0', Response.Id);
+      CheckEquals('enabled', Response.Status);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.WebhookListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TWebhookListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.WebhookList(30, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/webhooks?limit=30&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.WebhookUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TWebhookMessage;
+  Response: TWebhookIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TWebhookMessage.Create;
+  try
+    Http.PatchResponse := '{"object":"webhook","id":"430eed87-632a-4ea6-90db-0aace67ec228"}';
+    Msg.Status := 'disabled';
+
+    Response := Client.WebhookUpdate('430eed87-632a-4ea6-90db-0aace67ec228', Msg);
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/webhooks/430eed87-632a-4ea6-90db-0aace67ec228', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('430eed87-632a-4ea6-90db-0aace67ec228', Response.Id);
+      Check(Pos('"status":"disabled"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.WebhookDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TWebhookDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"webhook","id":"4dd369bc-aa82-4ff3-97de-514ae3000ee0","deleted":true}';
+
+    Response := Client.WebhookDelete('4dd369bc-aa82-4ff3-97de-514ae3000ee0');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/webhooks/4dd369bc-aa82-4ff3-97de-514ae3000ee0', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('4dd369bc-aa82-4ff3-97de-514ae3000ee0', Response.Id);
+      CheckEquals(True, Response.Deleted);
     finally
       Response.Free;
     end;

@@ -134,6 +134,16 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | `TemplateDuplicate(idOrAlias)` | `POST /templates/{idOrAlias}/duplicate` |
 | `TemplatePublish(idOrAlias)` | `POST /templates/{idOrAlias}/publish` |
 
+### Webhooks
+
+| Method | HTTP |
+|---|---|
+| `WebhookCreate(msg)` | `POST /webhooks` |
+| `WebhookRetrieve(id)` | `GET /webhooks/{id}` |
+| `WebhookList(limit?, after?, before?)` | `GET /webhooks` |
+| `WebhookUpdate(id, msg)` | `PATCH /webhooks/{id}` |
+| `WebhookDelete(id)` | `DELETE /webhooks/{id}` |
+
 ## Planned Operations
 
 | Group | Operations |
@@ -142,7 +152,6 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | **Audiences** | Create, Retrieve, List, Delete |
 | **Contacts** | Import, Get Import, List Imports, Get Topics, Update Topics, Add to Segment, List Segments, Delete from Segment |
 | **Contact Properties** | Create, Retrieve, List, Update, Delete |
-| **Webhooks** | Create, Retrieve, List, Update, Delete |
 | **Automations** | Create, Retrieve, List, Update, Delete, Stop, Get Run, List Runs |
 | **Events** | Create, Retrieve, List, Update, Delete, Send |
 | **Topics** | Create, Retrieve, List, Update, Delete |

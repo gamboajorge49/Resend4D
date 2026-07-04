@@ -97,6 +97,13 @@ type
     function TemplateDuplicate(const AIdOrAlias: string): TTemplateIdResponse;
     function TemplatePublish(const AIdOrAlias: string): TTemplateIdResponse;
 
+    //Webhooks
+    function WebhookCreate(AWebhook: TWebhookMessage): TWebhookResponse;
+    function WebhookRetrieve(const AWebhookId: string): TWebhookResponse;
+    function WebhookList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TWebhookListResponse;
+    function WebhookUpdate(const AWebhookId: string; AWebhook: TWebhookMessage): TWebhookIdResponse;
+    function WebhookDelete(const AWebhookId: string): TWebhookDeleteResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -767,6 +774,69 @@ function TResendClient.TemplatePublish(const AIdOrAlias: string): TTemplateIdRes
 begin
   Result := TTemplateIdResponse.CreateFromJson(
     FHttpClient.Post('/templates/' + AIdOrAlias + '/publish', FApiKey, '{}'));
+end;
+
+function TResendClient.WebhookCreate(AWebhook: TWebhookMessage): TWebhookResponse;
+begin
+  Result := TWebhookResponse.CreateFromJson(
+    FHttpClient.Post('/webhooks', FApiKey, AWebhook.ToJson));
+end;
+
+function TResendClient.WebhookRetrieve(const AWebhookId: string): TWebhookResponse;
+begin
+  Result := TWebhookResponse.CreateFromJson(
+    FHttpClient.Get('/webhooks/' + AWebhookId, FApiKey));
+end;
+
+function TResendClient.WebhookList(const ALimit: Integer; const AAfter: string; const ABefore: string): TWebhookListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/webhooks';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TWebhookListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.WebhookUpdate(const AWebhookId: string; AWebhook: TWebhookMessage): TWebhookIdResponse;
+begin
+  Result := TWebhookIdResponse.CreateFromJson(
+    FHttpClient.Patch('/webhooks/' + AWebhookId, FApiKey, AWebhook.ToJson));
+end;
+
+function TResendClient.WebhookDelete(const AWebhookId: string): TWebhookDeleteResponse;
+begin
+  Result := TWebhookDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/webhooks/' + AWebhookId, FApiKey));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;

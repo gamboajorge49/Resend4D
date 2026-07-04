@@ -626,6 +626,80 @@ type
     class function CreateFromJson(AJson: string): TTemplateListResponse;
   end;
 
+  TWebhookMessage = class
+  private
+    FEndpoint: string;
+    FEvents: TArray<string>;
+    FStatus: string;
+  public
+    property Endpoint: string read FEndpoint write FEndpoint;
+    property Events: TArray<string> read FEvents write FEvents;
+    property Status: string read FStatus write FStatus;
+
+    function ToJson: string;
+  end;
+
+  TWebhookResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FCreatedAt: string;
+    FStatus: string;
+    FEndpoint: string;
+    FEvents: TArray<string>;
+    FSigningSecret: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property Status: string read FStatus write FStatus;
+    property Endpoint: string read FEndpoint write FEndpoint;
+    property Events: TArray<string> read FEvents write FEvents;
+    property SigningSecret: string read FSigningSecret write FSigningSecret;
+
+    class function CreateFromJson(AJson: string): TWebhookResponse;
+  end;
+
+  TWebhookIdResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+
+    class function CreateFromJson(AJson: string): TWebhookIdResponse;
+  end;
+
+  TWebhookDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TWebhookDeleteResponse;
+  end;
+
+  TWebhookListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TWebhookResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TWebhookResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TWebhookListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -1892,6 +1966,174 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TTemplateResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TWebhookMessage }
+
+function TWebhookMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+  LJsonEvents: TJSONArray;
+  LEvent: string;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FEndpoint <> '' then
+      LJson.AddPair('endpoint', FEndpoint);
+    if Length(FEvents) > 0 then
+    begin
+      LJsonEvents := TJSONArray.Create;
+      for LEvent in FEvents do
+        LJsonEvents.Add(LEvent);
+      LJson.AddPair('events', LJsonEvents);
+    end;
+    if FStatus <> '' then
+      LJson.AddPair('status', FStatus);
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TWebhookResponse }
+
+class function TWebhookResponse.CreateFromJson(AJson: string): TWebhookResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+
+  function GetStringArrayField(const Name: string): TArray<string>;
+  var
+    ArrayValue: TJSONValue;
+    ArrayItem: TJSONValue;
+    Index: Integer;
+  begin
+    SetLength(Result, 0);
+    ArrayValue := JsonObject.GetValue(Name);
+    if ArrayValue is TJSONArray then
+    begin
+      SetLength(Result, TJSONArray(ArrayValue).Count);
+      Index := 0;
+      for ArrayItem in TJSONArray(ArrayValue) do
+      begin
+        Result[Index] := ArrayItem.Value;
+        Inc(Index);
+      end;
+    end;
+  end;
+begin
+  Result := TWebhookResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid webhook response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FCreatedAt := GetStringField('created_at');
+    Result.FStatus := GetStringField('status');
+    Result.FEndpoint := GetStringField('endpoint');
+    Result.FSigningSecret := GetStringField('signing_secret');
+    Result.FEvents := GetStringArrayField('events');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TWebhookIdResponse }
+
+class function TWebhookIdResponse.CreateFromJson(AJson: string): TWebhookIdResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TWebhookIdResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid webhook response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TWebhookDeleteResponse }
+
+class function TWebhookDeleteResponse.CreateFromJson(AJson: string): TWebhookDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TWebhookDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid webhook delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TWebhookListResponse }
+
+constructor TWebhookListResponse.Create;
+begin
+  FData := TObjectList<TWebhookResponse>.Create(True);
+end;
+
+destructor TWebhookListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TWebhookListResponse.CreateFromJson(AJson: string): TWebhookListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TWebhookListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid webhook list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TWebhookResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;
