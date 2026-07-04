@@ -104,6 +104,16 @@ type
     function WebhookUpdate(const AWebhookId: string; AWebhook: TWebhookMessage): TWebhookIdResponse;
     function WebhookDelete(const AWebhookId: string): TWebhookDeleteResponse;
 
+    //Automations
+    function AutomationCreate(AAutomation: TAutomationMessage): TAutomationIdResponse;
+    function AutomationRetrieve(const AAutomationId: string): TAutomationResponse;
+    function AutomationList(const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TAutomationListResponse;
+    function AutomationUpdate(const AAutomationId: string; AAutomation: TAutomationMessage): TAutomationIdResponse;
+    function AutomationDelete(const AAutomationId: string): TAutomationDeleteResponse;
+    function AutomationStop(const AAutomationId: string): TAutomationResponse;
+    function AutomationRunRetrieve(const AAutomationId, ARunId: string): TAutomationRunResponse;
+    function AutomationRunList(const AAutomationId: string; const ALimit: Integer = 0; const AAfter: string = ''; const ABefore: string = ''): TAutomationRunListResponse;
+
     property OnBeforeSendMail: TResendClientSendMailEvent read FOnBeforeSendMail write FOnBeforeSendMail;
     property OnAfterSendMail: TResendClientSendMailAfterEvent read FOnAfterSendMail write FOnAfterSendMail;
     property OnBeforeSendMailBatch: TResendClientSendMailEvent read FOnBeforeSendMailBatch write FOnBeforeSendMailBatch;
@@ -837,6 +847,120 @@ function TResendClient.WebhookDelete(const AWebhookId: string): TWebhookDeleteRe
 begin
   Result := TWebhookDeleteResponse.CreateFromJson(
     FHttpClient.Delete('/webhooks/' + AWebhookId, FApiKey));
+end;
+
+function TResendClient.AutomationCreate(AAutomation: TAutomationMessage): TAutomationIdResponse;
+begin
+  Result := TAutomationIdResponse.CreateFromJson(
+    FHttpClient.Post('/automations', FApiKey, AAutomation.ToJson));
+end;
+
+function TResendClient.AutomationRetrieve(const AAutomationId: string): TAutomationResponse;
+begin
+  Result := TAutomationResponse.CreateFromJson(
+    FHttpClient.Get('/automations/' + AAutomationId, FApiKey));
+end;
+
+function TResendClient.AutomationList(const ALimit: Integer; const AAfter: string; const ABefore: string): TAutomationListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/automations';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TAutomationListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
+end;
+
+function TResendClient.AutomationUpdate(const AAutomationId: string; AAutomation: TAutomationMessage): TAutomationIdResponse;
+begin
+  Result := TAutomationIdResponse.CreateFromJson(
+    FHttpClient.Patch('/automations/' + AAutomationId, FApiKey, AAutomation.ToJson));
+end;
+
+function TResendClient.AutomationDelete(const AAutomationId: string): TAutomationDeleteResponse;
+begin
+  Result := TAutomationDeleteResponse.CreateFromJson(
+    FHttpClient.Delete('/automations/' + AAutomationId, FApiKey));
+end;
+
+function TResendClient.AutomationStop(const AAutomationId: string): TAutomationResponse;
+begin
+  Result := TAutomationResponse.CreateFromJson(
+    FHttpClient.Post('/automations/' + AAutomationId + '/stop', FApiKey, '{}'));
+end;
+
+function TResendClient.AutomationRunRetrieve(const AAutomationId, ARunId: string): TAutomationRunResponse;
+begin
+  Result := TAutomationRunResponse.CreateFromJson(
+    FHttpClient.Get('/automations/' + AAutomationId + '/runs/' + ARunId, FApiKey));
+end;
+
+function TResendClient.AutomationRunList(const AAutomationId: string; const ALimit: Integer; const AAfter: string; const ABefore: string): TAutomationRunListResponse;
+var
+  Resource: string;
+  HasQuery: Boolean;
+
+  procedure AddQueryParam(const Name, Value: string);
+  begin
+    if HasQuery then
+      Resource := Resource + '&'
+    else
+    begin
+      Resource := Resource + '?';
+      HasQuery := True;
+    end;
+    Resource := Resource + Name + '=' + TNetEncoding.URL.Encode(Value);
+  end;
+
+begin
+  if (ALimit <> 0) and ((ALimit < 1) or (ALimit > 100)) then
+    raise Exception.Create('limit must be between 1 and 100');
+
+  if (AAfter <> '') and (ABefore <> '') then
+    raise Exception.Create('after and before cannot be used together');
+
+  Resource := '/automations/' + AAutomationId + '/runs';
+  HasQuery := False;
+
+  if ALimit > 0 then
+    AddQueryParam('limit', ALimit.ToString);
+
+  if AAfter <> '' then
+    AddQueryParam('after', AAfter);
+
+  if ABefore <> '' then
+    AddQueryParam('before', ABefore);
+
+  Result := TAutomationRunListResponse.CreateFromJson(FHttpClient.Get(Resource, FApiKey));
 end;
 
 function TResendHttpClient.Get(const AResource, AApiKey: string): string;

@@ -144,6 +144,19 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | `WebhookUpdate(id, msg)` | `PATCH /webhooks/{id}` |
 | `WebhookDelete(id)` | `DELETE /webhooks/{id}` |
 
+### Automations
+
+| Method | HTTP |
+|---|---|
+| `AutomationCreate(msg)` | `POST /automations` |
+| `AutomationRetrieve(id)` | `GET /automations/{id}` |
+| `AutomationList(limit?, after?, before?)` | `GET /automations` |
+| `AutomationUpdate(id, msg)` | `PATCH /automations/{id}` |
+| `AutomationDelete(id)` | `DELETE /automations/{id}` |
+| `AutomationStop(id)` | `POST /automations/{id}/stop` |
+| `AutomationRunRetrieve(id, runId)` | `GET /automations/{id}/runs/{runId}` |
+| `AutomationRunList(id, limit?, after?, before?)` | `GET /automations/{id}/runs` |
+
 ## Planned Operations
 
 | Group | Operations |
@@ -152,7 +165,6 @@ Client := TResendClient.Create('re_test', MyMockHttpClient);
 | **Audiences** | Create, Retrieve, List, Delete |
 | **Contacts** | Import, Get Import, List Imports, Get Topics, Update Topics, Add to Segment, List Segments, Delete from Segment |
 | **Contact Properties** | Create, Retrieve, List, Update, Delete |
-| **Automations** | Create, Retrieve, List, Update, Delete, Stop, Get Run, List Runs |
 | **Events** | Create, Retrieve, List, Update, Delete, Send |
 | **Topics** | Create, Retrieve, List, Update, Delete |
 

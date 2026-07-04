@@ -155,6 +155,22 @@ type
     procedure ParsesListPayload;
   end;
 
+  TAutomationMessageTests = class(TTestCase)
+  published
+    procedure ToJsonIncludesFields;
+    procedure ToJsonEmbedsStepsAndConnections;
+  end;
+
+  TAutomationResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
+  TAutomationRunResponseTests = class(TTestCase)
+  published
+    procedure ParsesRetrievePayload;
+  end;
+
   TResendClientTests = class(TTestCase)
   private
     FEventLog: string;
@@ -213,6 +229,14 @@ type
     procedure WebhookListBuildsQueryString;
     procedure WebhookUpdateUsesPatch;
     procedure WebhookDeleteUsesDelete;
+    procedure AutomationCreateUsesPost;
+    procedure AutomationRetrieveUsesGet;
+    procedure AutomationListBuildsQueryString;
+    procedure AutomationUpdateUsesPatch;
+    procedure AutomationDeleteUsesDelete;
+    procedure AutomationStopUsesPost;
+    procedure AutomationRunRetrieveUsesGet;
+    procedure AutomationRunListBuildsQueryString;
   end;
 
 implementation
@@ -244,6 +268,9 @@ begin
   RegisterTest(TWebhookMessageTests.Suite);
   RegisterTest(TWebhookResponseTests.Suite);
   RegisterTest(TWebhookListResponseTests.Suite);
+  RegisterTest(TAutomationMessageTests.Suite);
+  RegisterTest(TAutomationResponseTests.Suite);
+  RegisterTest(TAutomationRunResponseTests.Suite);
   RegisterTest(TResendClientTests.Suite);
 end;
 
@@ -2559,6 +2586,325 @@ begin
     end;
   finally
     Client.Free;
+  end;
+end;
+
+procedure TAutomationMessageTests.ToJsonIncludesFields;
+var
+  Msg: TAutomationMessage;
+  Json: string;
+begin
+  Msg := TAutomationMessage.Create;
+  try
+    Msg.Name := 'Welcome series';
+    Msg.Status := 'enabled';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"name":"Welcome series"', Json) > 0);
+    Check(Pos('"status":"enabled"', Json) > 0);
+    Check(Pos('"steps"', Json) = 0);
+    Check(Pos('"connections"', Json) = 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TAutomationMessageTests.ToJsonEmbedsStepsAndConnections;
+var
+  Msg: TAutomationMessage;
+  Json: string;
+begin
+  Msg := TAutomationMessage.Create;
+  try
+    Msg.Name := 'Welcome series';
+    Msg.StepsJson := '[{"key":"start","type":"trigger","config":{"event_name":"user.created"}}]';
+    Msg.ConnectionsJson := '[{"from":"start","to":"welcome","type":"default"}]';
+
+    Json := Msg.ToJson;
+
+    Check(Pos('"steps":[{', Json) > 0);
+    Check(Pos('"event_name":"user.created"', Json) > 0);
+    Check(Pos('"connections":[{', Json) > 0);
+    Check(Pos('"from":"start"', Json) > 0);
+  finally
+    Msg.Free;
+  end;
+end;
+
+procedure TAutomationResponseTests.ParsesRetrievePayload;
+var
+  Response: TAutomationResponse;
+begin
+  Response := TAutomationResponse.CreateFromJson(
+    '{' +
+    '"object":"automation",' +
+    '"id":"c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd",' +
+    '"name":"Welcome series",' +
+    '"status":"disabled",' +
+    '"created_at":"2026-10-01 12:00:00.000000+00",' +
+    '"updated_at":"2026-10-01 12:00:00.000000+00",' +
+    '"steps":[' +
+      '{"key":"start","type":"trigger","config":{"event_name":"user.created"}},' +
+      '{"key":"welcome","type":"send_email","config":{"template":{"id":"34a080c9"}}}' +
+    '],' +
+    '"connections":[{"from":"start","to":"welcome","type":"default"}]' +
+    '}');
+  try
+    CheckEquals('automation', Response.ObjectType);
+    CheckEquals('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Response.Id);
+    CheckEquals('Welcome series', Response.Name);
+    CheckEquals('disabled', Response.Status);
+    CheckEquals(2, Response.Steps.Count);
+    CheckEquals('start', Response.Steps[0].GetValue('key').Value);
+    CheckEquals(1, Response.Connections.Count);
+    CheckEquals('welcome', Response.Connections[0].GetValue('to').Value);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TAutomationRunResponseTests.ParsesRetrievePayload;
+var
+  Response: TAutomationRunResponse;
+begin
+  Response := TAutomationRunResponse.CreateFromJson(
+    '{' +
+    '"object":"automation_run",' +
+    '"id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890",' +
+    '"status":"completed",' +
+    '"started_at":"2026-10-01 12:00:00.000000+00",' +
+    '"completed_at":"2026-10-01 12:05:00.000000+00",' +
+    '"created_at":"2026-10-01 12:00:00.000000+00",' +
+    '"steps":[' +
+      '{"key":"start","type":"trigger","status":"completed"},' +
+      '{"key":"welcome","type":"send_email","status":"completed"}' +
+    ']' +
+    '}');
+  try
+    CheckEquals('automation_run', Response.ObjectType);
+    CheckEquals('a1b2c3d4-e5f6-7890-abcd-ef1234567890', Response.Id);
+    CheckEquals('completed', Response.Status);
+    CheckEquals('2026-10-01 12:05:00.000000+00', Response.CompletedAt);
+    CheckEquals(2, Response.Steps.Count);
+    CheckEquals('welcome', Response.Steps[1].GetValue('key').Value);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationCreateUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TAutomationMessage;
+  Response: TAutomationIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TAutomationMessage.Create;
+  try
+    Http.PostResponse := '{"object":"automation","id":"c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd"}';
+    Msg.Name := 'Welcome series';
+
+    Response := Client.AutomationCreate(Msg);
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/automations', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Response.Id);
+      Check(Pos('"name":"Welcome series"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAutomationResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"automation","id":"c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd",' +
+      '"name":"Welcome series","status":"disabled","steps":[],"connections":[]}';
+
+    Response := Client.AutomationRetrieve('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/automations/c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Response.Id);
+      CheckEquals('Welcome series', Response.Name);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAutomationListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.AutomationList(20, 'after-id', '');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/automations?limit=20&after=after-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationUpdateUsesPatch;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Msg: TAutomationMessage;
+  Response: TAutomationIdResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Msg := TAutomationMessage.Create;
+  try
+    Http.PatchResponse := '{"object":"automation","id":"c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd"}';
+    Msg.Status := 'enabled';
+
+    Response := Client.AutomationUpdate('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Msg);
+    try
+      CheckEquals('PATCH', Http.LastMethod);
+      CheckEquals('/automations/c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Response.Id);
+      Check(Pos('"status":"enabled"', Http.LastBody) > 0);
+    finally
+      Response.Free;
+    end;
+  finally
+    Msg.Free;
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationDeleteUsesDelete;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAutomationDeleteResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.DeleteResponse :=
+      '{"object":"automation","id":"c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd","deleted":true}';
+
+    Response := Client.AutomationDelete('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd');
+    try
+      CheckEquals('DELETE', Http.LastMethod);
+      CheckEquals('/automations/c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Response.Id);
+      CheckEquals(True, Response.Deleted);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationStopUsesPost;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAutomationResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.PostResponse :=
+      '{"object":"automation","id":"c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd","status":"disabled"}';
+
+    Response := Client.AutomationStop('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd');
+    try
+      CheckEquals('POST', Http.LastMethod);
+      CheckEquals('/automations/c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd/stop', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', Response.Id);
+      CheckEquals('disabled', Response.Status);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationRunRetrieveUsesGet;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAutomationRunResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  try
+    Http.GetResponse :=
+      '{"object":"automation_run","id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890",' +
+      '"status":"completed","started_at":"2026-10-01 12:00:00.000000+00",' +
+      '"completed_at":"2026-10-01 12:05:00.000000+00","created_at":"2026-10-01 12:00:00.000000+00","steps":[]}';
+
+    Response := Client.AutomationRunRetrieve(
+      'c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd',
+      'a1b2c3d4-e5f6-7890-abcd-ef1234567890');
+    try
+      CheckEquals('GET', Http.LastMethod);
+      CheckEquals('/automations/c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd/runs/a1b2c3d4-e5f6-7890-abcd-ef1234567890', Http.LastResource);
+      CheckEquals('re_test', Http.LastApiKey);
+      CheckEquals('a1b2c3d4-e5f6-7890-abcd-ef1234567890', Response.Id);
+      CheckEquals('completed', Response.Status);
+    finally
+      Response.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+
+procedure TResendClientTests.AutomationRunListBuildsQueryString;
+var
+  Http: TMockResendHttpClient;
+  Client: TResendClient;
+  Response: TAutomationRunListResponse;
+begin
+  Http := TMockResendHttpClient.Create;
+  Client := TResendClient.Create('re_test', Http);
+  Http.GetResponse := '{"object":"list","has_more":false,"data":[]}';
+
+  Response := Client.AutomationRunList('c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd', 10, '', 'before-id');
+  try
+    CheckEquals('GET', Http.LastMethod);
+    CheckEquals('/automations/c9b16d4f-ba6c-4e2e-b044-6bf4404e57fd/runs?limit=10&before=before-id', Http.LastResource);
+    CheckEquals('re_test', Http.LastApiKey);
+    CheckEquals(0, Response.Data.Count);
+  finally
+    Response.Free;
   end;
 end;
 

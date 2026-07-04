@@ -700,6 +700,128 @@ type
     class function CreateFromJson(AJson: string): TWebhookListResponse;
   end;
 
+  TAutomationMessage = class
+  private
+    FName: string;
+    FStatus: string;
+    FStepsJson: string;
+    FConnectionsJson: string;
+  public
+    property Name: string read FName write FName;
+    property Status: string read FStatus write FStatus;
+    // Raw JSON array text for the automation graph (advanced use).
+    property StepsJson: string read FStepsJson write FStepsJson;
+    property ConnectionsJson: string read FConnectionsJson write FConnectionsJson;
+
+    function ToJson: string;
+  end;
+
+  TAutomationIdResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+
+    class function CreateFromJson(AJson: string): TAutomationIdResponse;
+  end;
+
+  TAutomationResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FName: string;
+    FStatus: string;
+    FCreatedAt: string;
+    FUpdatedAt: string;
+    FSteps: TObjectList<TJSONObject>;
+    FConnections: TObjectList<TJSONObject>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Name: string read FName write FName;
+    property Status: string read FStatus write FStatus;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property UpdatedAt: string read FUpdatedAt write FUpdatedAt;
+    property Steps: TObjectList<TJSONObject> read FSteps;
+    property Connections: TObjectList<TJSONObject> read FConnections;
+
+    class function CreateFromJson(AJson: string): TAutomationResponse;
+  end;
+
+  TAutomationDeleteResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FDeleted: Boolean;
+  public
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Deleted: Boolean read FDeleted write FDeleted;
+
+    class function CreateFromJson(AJson: string): TAutomationDeleteResponse;
+  end;
+
+  TAutomationListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TAutomationResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TAutomationResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TAutomationListResponse;
+  end;
+
+  TAutomationRunResponse = class
+  private
+    FObjectType: string;
+    FId: string;
+    FStatus: string;
+    FStartedAt: string;
+    FCompletedAt: string;
+    FCreatedAt: string;
+    FSteps: TObjectList<TJSONObject>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property Id: string read FId write FId;
+    property Status: string read FStatus write FStatus;
+    property StartedAt: string read FStartedAt write FStartedAt;
+    property CompletedAt: string read FCompletedAt write FCompletedAt;
+    property CreatedAt: string read FCreatedAt write FCreatedAt;
+    property Steps: TObjectList<TJSONObject> read FSteps;
+
+    class function CreateFromJson(AJson: string): TAutomationRunResponse;
+  end;
+
+  TAutomationRunListResponse = class
+  private
+    FObjectType: string;
+    FHasMore: Boolean;
+    FData: TObjectList<TAutomationRunResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    property ObjectType: string read FObjectType write FObjectType;
+    property HasMore: Boolean read FHasMore write FHasMore;
+    property Data: TObjectList<TAutomationRunResponse> read FData;
+
+    class function CreateFromJson(AJson: string): TAutomationRunListResponse;
+  end;
+
 implementation
 
 { TEmailMessage }
@@ -2134,6 +2256,278 @@ begin
       for Item in TJSONArray(DataValue) do
         if Item is TJSONObject then
           Result.FData.Add(TWebhookResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TAutomationMessage }
+
+function TAutomationMessage.ToJson: string;
+var
+  LJson: TJSONObject;
+  LSteps: TJSONValue;
+  LConnections: TJSONValue;
+begin
+  LJson := TJSONObject.Create;
+  try
+    if FName <> '' then
+      LJson.AddPair('name', FName);
+    if FStatus <> '' then
+      LJson.AddPair('status', FStatus);
+    if FStepsJson <> '' then
+    begin
+      LSteps := TJSONObject.ParseJSONValue(FStepsJson);
+      if Assigned(LSteps) then
+        LJson.AddPair('steps', LSteps);
+    end;
+    if FConnectionsJson <> '' then
+    begin
+      LConnections := TJSONObject.ParseJSONValue(FConnectionsJson);
+      if Assigned(LConnections) then
+        LJson.AddPair('connections', LConnections);
+    end;
+    Result := LJson.ToJSON;
+  finally
+    LJson.Free;
+  end;
+end;
+
+{ TAutomationIdResponse }
+
+class function TAutomationIdResponse.CreateFromJson(AJson: string): TAutomationIdResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TAutomationIdResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid automation response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TAutomationResponse }
+
+constructor TAutomationResponse.Create;
+begin
+  FSteps := TObjectList<TJSONObject>.Create(True);
+  FConnections := TObjectList<TJSONObject>.Create(True);
+end;
+
+destructor TAutomationResponse.Destroy;
+begin
+  FreeAndNil(FSteps);
+  FreeAndNil(FConnections);
+  inherited;
+end;
+
+class function TAutomationResponse.CreateFromJson(AJson: string): TAutomationResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  ArrValue: TJSONValue;
+  Item: TJSONValue;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+begin
+  Result := TAutomationResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid automation response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FName := GetStringField('name');
+    Result.FStatus := GetStringField('status');
+    Result.FCreatedAt := GetStringField('created_at');
+    Result.FUpdatedAt := GetStringField('updated_at');
+
+    ArrValue := JsonObject.GetValue('steps');
+    if ArrValue is TJSONArray then
+      for Item in TJSONArray(ArrValue) do
+        if Item is TJSONObject then
+          Result.FSteps.Add(TJSONObject.ParseJSONValue(Item.ToJSON) as TJSONObject);
+
+    ArrValue := JsonObject.GetValue('connections');
+    if ArrValue is TJSONArray then
+      for Item in TJSONArray(ArrValue) do
+        if Item is TJSONObject then
+          Result.FConnections.Add(TJSONObject.ParseJSONValue(Item.ToJSON) as TJSONObject);
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TAutomationDeleteResponse }
+
+class function TAutomationDeleteResponse.CreateFromJson(AJson: string): TAutomationDeleteResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+begin
+  Result := TAutomationDeleteResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid automation delete response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('id')) then
+      Result.FId := JsonObject.GetValue('id').Value;
+    if Assigned(JsonObject.GetValue('deleted')) then
+      Result.FDeleted := SameText(JsonObject.GetValue('deleted').Value, 'true');
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TAutomationListResponse }
+
+constructor TAutomationListResponse.Create;
+begin
+  FData := TObjectList<TAutomationResponse>.Create(True);
+end;
+
+destructor TAutomationListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TAutomationListResponse.CreateFromJson(AJson: string): TAutomationListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TAutomationListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid automation list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TAutomationResponse.CreateFromJson(Item.ToJSON));
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TAutomationRunResponse }
+
+constructor TAutomationRunResponse.Create;
+begin
+  FSteps := TObjectList<TJSONObject>.Create(True);
+end;
+
+destructor TAutomationRunResponse.Destroy;
+begin
+  FreeAndNil(FSteps);
+  inherited;
+end;
+
+class function TAutomationRunResponse.CreateFromJson(AJson: string): TAutomationRunResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  ArrValue: TJSONValue;
+  Item: TJSONValue;
+
+  function GetStringField(const Name: string): string;
+  var
+    Value: TJSONValue;
+  begin
+    Result := '';
+    Value := JsonObject.GetValue(Name);
+    if Assigned(Value) and not (Value is TJSONNull) then
+      Result := Value.Value;
+  end;
+begin
+  Result := TAutomationRunResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid automation run response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    Result.FObjectType := GetStringField('object');
+    Result.FId := GetStringField('id');
+    Result.FStatus := GetStringField('status');
+    Result.FStartedAt := GetStringField('started_at');
+    Result.FCompletedAt := GetStringField('completed_at');
+    Result.FCreatedAt := GetStringField('created_at');
+
+    ArrValue := JsonObject.GetValue('steps');
+    if ArrValue is TJSONArray then
+      for Item in TJSONArray(ArrValue) do
+        if Item is TJSONObject then
+          Result.FSteps.Add(TJSONObject.ParseJSONValue(Item.ToJSON) as TJSONObject);
+  finally
+    JsonValue.Free;
+  end;
+end;
+
+{ TAutomationRunListResponse }
+
+constructor TAutomationRunListResponse.Create;
+begin
+  FData := TObjectList<TAutomationRunResponse>.Create(True);
+end;
+
+destructor TAutomationRunListResponse.Destroy;
+begin
+  FreeAndNil(FData);
+  inherited;
+end;
+
+class function TAutomationRunListResponse.CreateFromJson(AJson: string): TAutomationRunListResponse;
+var
+  JsonValue: TJSONValue;
+  JsonObject: TJSONObject;
+  DataValue: TJSONValue;
+  Item: TJSONValue;
+begin
+  Result := TAutomationRunListResponse.Create;
+  JsonValue := TJSONObject.ParseJSONValue(AJson);
+  try
+    if not (JsonValue is TJSONObject) then
+      raise Exception.CreateFmt('Invalid automation run list response: %s', [AJson]);
+    JsonObject := TJSONObject(JsonValue);
+    if Assigned(JsonObject.GetValue('object')) then
+      Result.FObjectType := JsonObject.GetValue('object').Value;
+    if Assigned(JsonObject.GetValue('has_more')) then
+      Result.FHasMore := SameText(JsonObject.GetValue('has_more').Value, 'true');
+    DataValue := JsonObject.GetValue('data');
+    if DataValue is TJSONArray then
+      for Item in TJSONArray(DataValue) do
+        if Item is TJSONObject then
+          Result.FData.Add(TAutomationRunResponse.CreateFromJson(Item.ToJSON));
   finally
     JsonValue.Free;
   end;
